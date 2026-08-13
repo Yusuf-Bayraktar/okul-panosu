@@ -1,8 +1,8 @@
-# Okul Panosu
+# ****Okul Panosu****
 
 KFL adına yapılmış bir okul panosu projesi. içerisinde birçok özellik barındırır ve kullanımı oldukça kolaydır. Verileri excel dosyalarından okur.
 
-## Özellikler
+## **Özellikler**
 
 - Hava Durumu
 - Güncel duyurular
@@ -13,13 +13,13 @@ KFL adına yapılmış bir okul panosu projesi. içerisinde birçok özellik bar
 - Tarih ve Saat
 - Özlü sözler bölümü
 
-## Kurulum
+## **Kurulum**
 
 ```bash
 pip install pandas ttkbootstrap tzlocal requests openpyxl bs4 --break-system-packages
 ```
 
-## Dosya Yapısı
+## **Dosya Yapısı**
 
 - `okul_panosu.py` — çoğu özelliğin bulunduğu ana dosya
 - `settings.json` — ayarların kaydedildiği dosya
