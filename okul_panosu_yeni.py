@@ -16,7 +16,8 @@ import pandas as pd
 import requests
 import ttkbootstrap as ttk
 from bs4 import BeautifulSoup
-from PIL import Image, ImageTk
+from PIL import Image, ImageDraw, ImageTk
+from ttkbootstrap.themes import standard
 
 try:
     from tzlocal import get_localzone
@@ -26,16 +27,419 @@ except ImportError:
     timezone = ZoneInfo("Europe/Istanbul")
 
 
+# ============================ Tasarım belirteçleri ============================
+# Koyu, sakin bir zemin üzerinde yuvarlak köşeli kartlar; tek vurgu rengi yeşil.
+
+INK = "#0A0A0B"  # sayfa zemini
+SURFACE = "#161618"  # kart zemini
+SURFACE_2 = "#1C1C1F"  # girdi alanları / iç yüzeyler
+LINE = "#232326"  # kart kenarlığı
+TEXT = "#F5F5F7"  # birincil metin
+TEXT_MUTED = "#8A8A90"  # ikincil metin
+TEXT_FAINT = "#5C5C62"  # etiketler / üçüncül metin
+ACCENT = "#22C55E"  # vurgu
+ACCENT_SOFT = "#4ADE80"  # vurgu metni
+ACCENT_DIM = "#14351F"  # vurgu rozet zemini
+TRACK = "#2A2A2E"  # ölçer kanalı
+
+THEME_NAME = "pano_koyu"
+THEME_COLORS = {
+    "primary": ACCENT,
+    "secondary": TRACK,
+    "success": ACCENT,
+    "info": "#3B82F6",
+    "warning": "#F59E0B",
+    "danger": "#EF4444",
+    "light": TRACK,
+    "dark": INK,
+    "bg": SURFACE,
+    "fg": TEXT,
+    "selectbg": TRACK,
+    "selectfg": TEXT,
+    "border": LINE,
+    "inputfg": TEXT,
+    "inputbg": SURFACE_2,
+    "active": LINE,
+}
+
+RADIUS = 22  # kart köşe yarıçapı
+EDGE = 30  # sayfa kenar boşluğu
+GAP = 18  # kartlar arası boşluk
+CARD_PAD = 26  # kart iç boşluğu
+
+# Yazı tipi: sistemde bulunan ilk tercih kullanılır (pencere açıldıktan sonra seçilir).
+FONT = "Helvetica"
+FONT_TERCIHLERI = (
+    "Inter",
+    "SF Pro Display",
+    "Segoe UI Variable Display",
+    "Segoe UI",
+    "Helvetica Neue",
+    "Helvetica",
+    "DejaVu Sans",
+    "Arial",
+)
+
+# Tipografi ölçeği bu birime göre hesaplanır (bkz. resize).
+BIRIM = 1080
+_INCE_BOSLUK = " "
+
+
+def _font_sec():
+    """Sistemde bulunan ilk tercih edilen yazı tipini seçer."""
+    global FONT
+    try:
+        mevcut = {aile.lower() for aile in font.families()}
+    except tk.TclError:
+        return FONT
+    for aile in FONT_TERCIHLERI:
+        if aile.lower() in mevcut:
+            FONT = aile
+            break
+    return FONT
+
+
+def yazi(bolen, agirlik="normal", en_az=9):
+    """Ekran birimine oranlı yazı tipi. Negatif boyut = piksel."""
+    return (FONT, -max(int(BIRIM / bolen), en_az), agirlik)
+
+
+def aralikli(metin: str) -> str:
+    """Etiketlerde harf aralığını taklit eder (Tk'de letter-spacing yok)."""
+    return _INCE_BOSLUK.join(metin.upper())
+
+
+def _zemin(parent) -> str:
+    """Bir üst öğenin arka plan rengini döndürür."""
+    try:
+        return str(parent.cget("background"))
+    except tk.TclError:
+        return SURFACE
+
+
+# ---------------------- Yuvarlak köşeli yüzey çizimi ----------------------
+# Köşeler yüksek çözünürlükte üretilip küçültülür (kenar yumuşatma için),
+# düz kenarlar ise doğrudan doldurulur; böylece kart boyutundan bağımsız hızlıdır.
+
+_KARO_ONBELLEK: dict = {}
+
+
+def _kose_karolari(yaricap, dolgu, kenar, dis, kalinlik):
+    anahtar = (yaricap, dolgu, kenar, dis, kalinlik)
+    karolar = _KARO_ONBELLEK.get(anahtar)
+    if karolar is None:
+        oran = 4
+        boy = yaricap * 2
+        buyuk = Image.new("RGB", (boy * oran, boy * oran), dis)
+        ImageDraw.Draw(buyuk).rounded_rectangle(
+            (0, 0, boy * oran - 1, boy * oran - 1),
+            radius=yaricap * oran,
+            fill=dolgu,
+            outline=kenar,
+            width=max(kalinlik * oran, 1),
+        )
+        kucuk = buyuk.resize((boy, boy), Image.LANCZOS)
+        karolar = (
+            kucuk.crop((0, 0, yaricap, yaricap)),
+            kucuk.crop((yaricap, 0, boy, yaricap)),
+            kucuk.crop((0, yaricap, yaricap, boy)),
+            kucuk.crop((yaricap, yaricap, boy, boy)),
+        )
+        _KARO_ONBELLEK[anahtar] = karolar
+    return karolar
+
+
+def yuvarlak_yuzey(
+    genislik, yukseklik, yaricap=RADIUS, dolgu=SURFACE, kenar=LINE, dis=INK, kalinlik=1
+):
+    genislik = max(int(genislik), 1)
+    yukseklik = max(int(yukseklik), 1)
+    yaricap = max(min(int(yaricap), genislik // 2, yukseklik // 2), 0)
+
+    yuzey = Image.new("RGB", (genislik, yukseklik), dolgu)
+    if kenar != dolgu and kalinlik > 0:
+        ciz = ImageDraw.Draw(yuzey)
+        ciz.rectangle((0, 0, genislik - 1, kalinlik - 1), fill=kenar)
+        ciz.rectangle((0, yukseklik - kalinlik, genislik - 1, yukseklik - 1), fill=kenar)
+        ciz.rectangle((0, 0, kalinlik - 1, yukseklik - 1), fill=kenar)
+        ciz.rectangle((genislik - kalinlik, 0, genislik - 1, yukseklik - 1), fill=kenar)
+
+    if yaricap > 0:
+        sol_ust, sag_ust, sol_alt, sag_alt = _kose_karolari(
+            yaricap, dolgu, kenar, dis, kalinlik
+        )
+        yuzey.paste(sol_ust, (0, 0))
+        yuzey.paste(sag_ust, (genislik - yaricap, 0))
+        yuzey.paste(sol_alt, (0, yukseklik - yaricap))
+        yuzey.paste(sag_alt, (genislik - yaricap, yukseklik - yaricap))
+
+    return ImageTk.PhotoImage(yuzey)
+
+
+def yuvarlat(gorsel: Image.Image, yaricap: int, dis: str) -> Image.Image:
+    """Bir görselin köşelerini yuvarlatır, boşluğu `dis` rengiyle doldurur."""
+    gorsel = gorsel.convert("RGB")
+    oran = 2
+    maske = Image.new("L", (gorsel.width * oran, gorsel.height * oran), 0)
+    ImageDraw.Draw(maske).rounded_rectangle(
+        (0, 0, gorsel.width * oran - 1, gorsel.height * oran - 1),
+        radius=max(yaricap, 1) * oran,
+        fill=255,
+    )
+    maske = maske.resize(gorsel.size, Image.LANCZOS)
+    return Image.composite(gorsel, Image.new("RGB", gorsel.size, dis), maske)
+
+
+class Kart(tk.Canvas):
+    """Yuvarlak köşeli, kenar yumuşatmalı kart. Alt öğeler `.govde` içine konur.
+
+    `dikey_esnek=False` iken kartın yüksekliği içeriğe göre belirlenir;
+    `True` iken kart yerleşimden gelen alanı doldurur.
+    """
+
+    def __init__(
+        self,
+        parent,
+        *,
+        ic_bosluk=CARD_PAD,
+        yaricap=RADIUS,
+        dolgu=SURFACE,
+        kenar=LINE,
+        dis=None,
+        dikey_esnek=False,
+    ):
+        dis = dis or _zemin(parent)
+        super().__init__(
+            parent,
+            background=dis,
+            highlightthickness=0,
+            borderwidth=0,
+            width=10,
+            height=10,
+        )
+        self._ic_bosluk = ic_bosluk
+        self._yaricap = yaricap
+        self._dolgu = dolgu
+        self._kenar = kenar
+        self._dis = dis
+        self._dikey_esnek = dikey_esnek
+        self._olcu = (0, 0)
+        self._arka = None
+        self._bekleyen = None
+
+        self._arka_item = self.create_image(0, 0, anchor="nw")
+        self.govde = tk.Frame(self, background=dolgu)
+        self._govde_item = self.create_window(
+            ic_bosluk, ic_bosluk, anchor="nw", window=self.govde
+        )
+
+        self.bind("<Configure>", self._olcu_degisti)
+        self.govde.bind("<Configure>", lambda e: self._yukseklik_planla())
+        self._yukseklik_planla()
+
+    def _olcu_degisti(self, event):
+        if (event.width, event.height) != self._olcu:
+            self._olcu = (event.width, event.height)
+            self._arka = yuvarlak_yuzey(
+                event.width,
+                event.height,
+                self._yaricap,
+                self._dolgu,
+                self._kenar,
+                self._dis,
+            )
+            self.itemconfigure(self._arka_item, image=self._arka)
+
+        self.itemconfigure(
+            self._govde_item, width=max(event.width - 2 * self._ic_bosluk, 1)
+        )
+        if self._dikey_esnek:
+            self.itemconfigure(
+                self._govde_item, height=max(event.height - 2 * self._ic_bosluk, 1)
+            )
+        else:
+            self._yukseklik_planla()
+
+    def _yukseklik_planla(self):
+        """İçeriğe göre yükseklik ayarını bir sonraki boşluğa erteler."""
+        if self._dikey_esnek or self._bekleyen is not None:
+            return
+        self._bekleyen = self.after_idle(self._yukseklik_ayarla)
+
+    def _yukseklik_ayarla(self):
+        # Kart görünür alandan taşan bir tuval penceresi barındırdığında Tk
+        # <Configure> üretmez; bu yüzden ölçü istenen yükseklikten okunur.
+        self._bekleyen = None
+        istenen = self.govde.winfo_reqheight() + 2 * self._ic_bosluk
+        if istenen != int(self.cget("height")):
+            self.configure(height=istenen)
+
+
+class Rozet(tk.Canvas):
+    """Hap biçimli küçük etiket (DUYURU, Canlı ...)."""
+
+    def __init__(
+        self, parent, metin, *, renk=ACCENT_SOFT, dolgu=ACCENT_DIM, kenar=None, nokta=None
+    ):
+        dis = _zemin(parent)
+        super().__init__(
+            parent, background=dis, highlightthickness=0, borderwidth=0, width=10, height=10
+        )
+        self._metin = metin
+        self._renk = renk
+        self._dolgu = dolgu
+        self._kenar = kenar or dolgu
+        self._nokta = nokta
+        self._dis = dis
+        self._arka = None
+        self.yenile(yazi(76, "bold"))
+
+    def metin_ayarla(self, metin):
+        self._metin = metin
+        self.yenile(self._yazi_tipi)
+
+    def yenile(self, yazi_tipi):
+        self._yazi_tipi = yazi_tipi
+        olcer = font.Font(font=yazi_tipi)
+        satir = olcer.metrics("linespace")
+
+        yatay = max(int(satir * 0.95), 8)
+        dikey = max(int(satir * 0.48), 4)
+        nokta_capi = max(int(satir * 0.42), 5) if self._nokta else 0
+        nokta_arasi = max(int(satir * 0.40), 4) if self._nokta else 0
+
+        genislik = olcer.measure(self._metin) + 2 * yatay + nokta_capi + nokta_arasi
+        yukseklik = satir + 2 * dikey
+        self.configure(width=genislik, height=yukseklik)
+
+        self.delete("all")
+        self._arka = yuvarlak_yuzey(
+            genislik, yukseklik, yukseklik // 2, self._dolgu, self._kenar, self._dis
+        )
+        self.create_image(0, 0, anchor="nw", image=self._arka)
+
+        x = yatay
+        if self._nokta:
+            orta = yukseklik / 2
+            self.create_oval(
+                x,
+                orta - nokta_capi / 2,
+                x + nokta_capi,
+                orta + nokta_capi / 2,
+                fill=self._nokta,
+                outline="",
+            )
+            x += nokta_capi + nokta_arasi
+        self.create_text(
+            x,
+            yukseklik / 2,
+            anchor="w",
+            text=self._metin,
+            fill=self._renk,
+            font=yazi_tipi,
+        )
+
+
+# ------------------------- Ortak metin öğeleri -------------------------
+
+
+def kart_etiketi(parent, metin):
+    """Kartların üstündeki küçük, aralıklı, sönük başlık."""
+    return tk.Label(
+        parent,
+        text=aralikli(metin),
+        background=_zemin(parent),
+        foreground=TEXT_FAINT,
+        font=yazi(68, "bold"),
+        anchor="w",
+        justify="left",
+    )
+
+
+def kart_degeri(parent, metin="", bolen=22, renk=TEXT, hiza="w"):
+    return tk.Label(
+        parent,
+        text=metin,
+        background=_zemin(parent),
+        foreground=renk,
+        font=yazi(bolen, "bold"),
+        anchor=hiza,
+        justify="left",
+    )
+
+
+def kart_alt_degeri(parent, metin="", bolen=44, renk=TEXT_MUTED, hiza="w"):
+    return tk.Label(
+        parent,
+        text=metin,
+        background=_zemin(parent),
+        foreground=renk,
+        font=yazi(bolen),
+        anchor=hiza,
+        justify="left",
+    )
+
+
+def govde_metni(metin: str) -> str:
+    """Kart başlığı zaten gösterildiği için veri metnindeki başlık satırını ayıklar."""
+    parcalar = metin.split("\n\n", 1)
+    icerik = parcalar[1] if len(parcalar) == 2 else metin
+    satirlar = [s.strip() for s in icerik.splitlines()]
+    return "\n".join(s for s in satirlar if s) or "—"
+
+
+def _giris_kutusu(parent, **kw):
+    return tk.Entry(
+        parent,
+        background=SURFACE_2,
+        foreground=TEXT,
+        insertbackground=TEXT,
+        disabledbackground=SURFACE_2,
+        readonlybackground=SURFACE_2,
+        relief="flat",
+        highlightthickness=1,
+        highlightbackground=LINE,
+        highlightcolor=TRACK,
+        font=yazi(62),
+        **kw,
+    )
+
+
+def _dugme(parent, metin, komut, *, vurgu=False, genislik=None):
+    return tk.Button(
+        parent,
+        text=metin,
+        command=komut,
+        background=ACCENT if vurgu else SURFACE_2,
+        foreground=INK if vurgu else TEXT,
+        activebackground=ACCENT_SOFT if vurgu else LINE,
+        activeforeground=INK if vurgu else TEXT,
+        relief="flat",
+        borderwidth=0,
+        highlightthickness=0,
+        cursor="hand2",
+        padx=14,
+        pady=6,
+        font=yazi(62, "bold"),
+        **({"width": genislik} if genislik else {}),
+    )
+
+
 class VerticalScrolledFrame(tk.Frame):
     def __init__(self, parent, *args, **kwargs):
         super().__init__(parent, *args, **kwargs)
         self.canvas = tk.Canvas(
-            self, borderwidth=0, highlightthickness=0, background=BG
+            self, borderwidth=0, highlightthickness=0, background=SURFACE
         )
-        self.scrollbar = tk.Scrollbar(
-            self, orient="vertical", command=self.canvas.yview, background=BG
+        # Klasik tk kaydırma çubuğu Windows'ta renklendirilemediği için
+        # temayı izleyen ttk sürümü kullanılır.
+        self.scrollbar = ttk.Scrollbar(
+            self,
+            orient="vertical",
+            command=self.canvas.yview,
+            bootstyle="secondary-round",
         )
-        self.interior = tk.Frame(self.canvas, background=BG)
+        self.interior = tk.Frame(self.canvas, background=SURFACE)
 
         self.interior.bind(
             "<Configure>",
@@ -73,9 +477,9 @@ else:
 
 class Settings(tk.Frame):
     def __init__(self, parent):
-        tk.Frame.__init__(self, parent, background=BG)
+        tk.Frame.__init__(self, parent, background=SURFACE)
 
-        self.frame_zil: VerticalScrolledFrame(background=BG)  # type: ignore
+        self.frame_zil: VerticalScrolledFrame(background=SURFACE)  # type: ignore
         self.save_button = None
         self.add_button = None
         self.title: tk.Label
@@ -89,26 +493,32 @@ class Settings(tk.Frame):
         self.update()
         # print(type(self.title))
 
-    def ekle(self):
-        F = tk.Frame(self.frame_zil.interior, background=BG)
-        E1 = tk.Entry(F, background=FG)
-        E1.insert(
-            0, (self.ziller[-1][1].get() + "2" if len(self.ziller) > 0 else "zil")
-        )
-        E2 = tk.Entry(F, background=FG)
-        E2.insert(0, (self.ziller[-1][2].get() if len(self.ziller) > 0 else "12:00"))
+    def _zil_satiri(self, ad, saat):
+        F = tk.Frame(self.frame_zil.interior, background=SURFACE)
+        E1 = _giris_kutusu(F)
+        E1.insert(0, ad)
+        E2 = _giris_kutusu(F, width=8)
+        E2.insert(0, saat)
 
-        def sil(a=(F, E1, E2)):
+        def sil(a=None):
             self.ziller.remove(a)
             a[0].destroy()
 
-        B = tk.Button(F, text="X", width=2, height=1, command=sil)
-        self.ziller.append((F, E1, E2))
+        satir = (F, E1, E2)
+        B = _dugme(F, "✕", lambda: sil(satir))
+        self.ziller.append(satir)
 
-        E1.pack(side=tk.LEFT, anchor="center")
-        E2.pack(side=tk.LEFT, anchor="center")
-        B.pack(side=tk.LEFT, anchor="center")
-        F.pack(pady=2)
+        E1.pack(side=tk.LEFT, anchor="center", fill="x", expand=True, ipady=5)
+        E2.pack(side=tk.LEFT, anchor="center", padx=(8, 0), ipady=5)
+        B.pack(side=tk.LEFT, anchor="center", padx=(8, 0))
+        F.pack(fill="x", pady=4, padx=(0, 6))
+        return satir
+
+    def ekle(self):
+        self._zil_satiri(
+            (self.ziller[-1][1].get() + "2" if len(self.ziller) > 0 else "zil"),
+            (self.ziller[-1][2].get() if len(self.ziller) > 0 else "12:00"),
+        )
 
     def kaydet(self):
         save = {}
@@ -138,61 +548,40 @@ class Settings(tk.Frame):
         for widget in self.winfo_children():
             widget.destroy()
 
-        self.labels = tk.Frame(self, width=self.winfo_width(), background=BG)
-        self.labels.pack(pady=5)
+        self.labels = tk.Frame(self, background=SURFACE)
+        self.labels.pack(fill="x", pady=(0, 18))
 
-        self.sol_button = tk.Button(
-            self.labels, text="<", width=2, height=1, command=self.sol
-        )
-        self.sol_button.pack(side=tk.LEFT, padx=20)
+        self.sol_button = _dugme(self.labels, "‹", self.sol)
+        self.sol_button.pack(side=tk.LEFT)
 
-        self.sag_button = tk.Button(
-            self.labels, text=">", width=2, height=1, command=self.sag
-        )
-        self.sag_button.pack(side=tk.RIGHT, padx=20)
+        self.sag_button = _dugme(self.labels, "›", self.sag)
+        self.sag_button.pack(side=tk.RIGHT)
 
         self.title = tk.Label(
             self.labels,
             text=settings["days"][self.hafta_gunu],
-            font=("Calibri", 20, "bold"),
-            width=14,
+            background=SURFACE,
+            foreground=TEXT,
+            font=yazi(38, "bold"),
         )
-        self.title.pack(pady=10)
+        self.title.pack(expand=True)
 
-        self.frame_zil = VerticalScrolledFrame(self, background=BG)
-        self.frame_zil.pack(fill=tk.Y, expand=True)
+        self.frame_zil = VerticalScrolledFrame(self, background=SURFACE)
+        self.frame_zil.pack(fill="both", expand=True)
 
         self.ziller = []
-        for x in range(len(list(ziller[settings["days"][self.hafta_gunu]].keys()))):
-            F = tk.Frame(self.frame_zil.interior, background=BG)
-            E1 = tk.Entry(F, background=FG)
-            E1.insert(0, list(ziller[settings["days"][self.hafta_gunu]].keys())[x])
-            E2 = tk.Entry(F, background=FG)
-            E2.insert(0, list(ziller[settings["days"][self.hafta_gunu]].values())[x])
+        gun_ziller = ziller[settings["days"][self.hafta_gunu]]
+        for ad, saat in list(gun_ziller.items()):
+            self._zil_satiri(ad, saat)
 
-            def sil(a=(F, E1, E2)):
-                print(a)
-                self.ziller.remove(a)
-                a[0].destroy()
+        self.buttons = tk.Frame(self, background=SURFACE)
+        self.buttons.pack(fill="x", pady=(18, 0))
 
-            B = tk.Button(F, text="X", width=2, height=1, command=sil)
-            self.ziller.append((F, E1, E2))
+        self.add_button = _dugme(self.buttons, "Yeni Zil Ekle", self.ekle)
+        self.add_button.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
 
-            E1.pack(side=tk.LEFT, anchor="center")
-            E2.pack(side=tk.LEFT, anchor="center")
-            B.pack(side=tk.LEFT, anchor="center")
-            F.pack(pady=2)
-
-        self.buttons = tk.Frame(self, width=self.frame_zil.winfo_width(), background=BG)
-        self.buttons.pack(pady=5)
-
-        self.add_button = tk.Button(
-            self.buttons, text="Yeni Zil Ekle", command=self.ekle
-        )
-        self.add_button.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=2)
-
-        self.save_button = tk.Button(self.buttons, text="Kaydet", command=self.kaydet)
-        self.save_button.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=2)
+        self.save_button = _dugme(self.buttons, "Kaydet", self.kaydet, vurgu=True)
+        self.save_button.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 0))
 
 
 def is_packed(frame: tk.Frame):
@@ -233,7 +622,9 @@ def temizle_yemek(yemekler: dict, gun: str) -> list[str]:
         if not isinstance(yemek, str):
             return []
 
-        return [item.strip() for item in yemek.replace("\n", " ").split("/") if item.strip()]
+        return [
+            item.strip() for item in yemek.replace("\n", " ").split("/") if item.strip()
+        ]
 
     return []
 
@@ -259,7 +650,9 @@ def nobetci(file_directory: str | None = None):
     if not (file_directory is None):
         if os.path.isfile(file_directory):
             df = pd.read_excel(file_directory)  # , index_col=0)
-            df["Tarih"] = pd.to_datetime(df["Tarih"], dayfirst=True, errors="coerce").dt.strftime("%d.%m.%Y")
+            df["Tarih"] = pd.to_datetime(
+                df["Tarih"], dayfirst=True, errors="coerce"
+            ).dt.strftime("%d.%m.%Y")
             gun = datetime.datetime.now(tz=timezone).strftime("%d.%m.%Y")
             nobetler = df.set_index("Tarih").to_dict()
 
@@ -280,7 +673,9 @@ def yemekyemek(file_directory: str | None = None):
     if file_directory is not None:
         if os.path.isfile(file_directory):
             df = pd.read_excel(file_directory)  # , index_col=0
-            df["TARİH"] = pd.to_datetime(df["TARİH"], dayfirst=True, errors="coerce").dt.strftime("%d.%m.%Y")
+            df["TARİH"] = pd.to_datetime(
+                df["TARİH"], dayfirst=True, errors="coerce"
+            ).dt.strftime("%d.%m.%Y")
             gun = datetime.datetime.now(tz=timezone).strftime("%d.%m.%Y")
             yemekler = df.set_index("TARİH").to_dict()
 
@@ -327,7 +722,7 @@ def get_weather(
             durum = soup.find("div", {"class": "CurrentConditions--phraseValue--mZC_p"})
             if derece is not None and durum is not None:
                 return derece.get_text(strip=True), durum.get_text(strip=True)
-    except requests.exceptions.RequestException, AttributeError:
+    except (requests.exceptions.RequestException, AttributeError):
         pass
 
     # weather.com HTML yapısı değiştiği için anahtarsız Open-Meteo ile Kocaeli hava durumunu çekiyoruz.
@@ -370,7 +765,7 @@ def get_weather(
         return f"{round(current['temperature_2m'])}°C", weather_codes.get(
             current["weather_code"], "Bilinmiyor"
         )
-    except requests.exceptions.RequestException, KeyError, TypeError, ValueError:
+    except (requests.exceptions.RequestException, KeyError, TypeError, ValueError):
         return "—", "Bilinmiyor"
 
 
@@ -426,7 +821,7 @@ def save_images():
             text = title.get_text(" ", strip=True)
             if text:
                 titles.append(text)
-    except requests.exceptions.RequestException, ValueError, AttributeError, OSError:
+    except (requests.exceptions.RequestException, ValueError, AttributeError, OSError):
         pass
 
     if not titles or not os.path.isfile(images_dir("img_0.png")):
@@ -439,86 +834,85 @@ def save_images():
     return "sa"  # :)
 
 
+_duyuru_durumu: tuple = (None, 0, 0)
+
+
+def duyuru_gorseli(zorla: bool = False):
+    """Seçili duyuru görselini kart alanına oranını koruyarak yerleştirir."""
+    global image, _duyuru_durumu
+
+    genislik = max(duyuru.winfo_width(), 1)
+    yukseklik = max(duyuru.winfo_height(), 1)
+    if genislik < 20 or yukseklik < 20:
+        return
+
+    idx = titles.index(duyuru_title["text"]) if duyuru_title["text"] in titles else 0
+    if not zorla and _duyuru_durumu == (idx, genislik, yukseklik):
+        return
+    _duyuru_durumu = (idx, genislik, yukseklik)
+
+    image_path = images_dir(f"img_{idx}.png")
+    if not os.path.isfile(image_path):
+        image_path = images_dir("img_0.png")
+
+    with Image.open(image_path) as img:
+        kopya = img.copy()
+        kopya.thumbnail((genislik, yukseklik), Image.LANCZOS)
+        image = ImageTk.PhotoImage(yuvarlat(kopya, 16, SURFACE))
+
+    duyuru.itemconfigure(img_item, image=image)
+    duyuru.coords(img_item, genislik / 2, yukseklik / 2)
+
+
+_pencere_olcusu: tuple = (0, 0)
+
+
 def resize(e: tk.Event):
-    global image  # global img_item, image, titles
+    global BIRIM, _pencere_olcusu
 
-    if isinstance(e.widget, ttk.Window):
-        for row in range(8):
-            ana_menu.rowconfigure(row, minsize=e.height / 8)
-            ayarlar_menu.rowconfigure(row, minsize=e.height / 2)
-            genel_ayar_alan.rowconfigure(row, minsize=50)
+    if not isinstance(e.widget, ttk.Window):
+        return
+    if (e.width, e.height) == _pencere_olcusu:
+        return
+    _pencere_olcusu = (e.width, e.height)
 
-        ana_menu.columnconfigure(0, minsize=e.width * 0.25)
-        ana_menu.columnconfigure(1, minsize=e.width * 0.50)
-        ana_menu.columnconfigure(2, minsize=e.width * 0.25)
+    # Tipografi ölçeği: çok geniş ekranlarda yazıların şişmemesi için
+    # yükseklik ile 16:9 karşılığı genişliğin küçüğü esas alınır.
+    BIRIM = max(min(e.height, e.width * 9 / 16), 320)
 
-        ayarlar_menu.columnconfigure(0, minsize=e.width * 0.35)
-        ayarlar_menu.columnconfigure(1, minsize=e.width * 0.65)
+    baslik["font"] = yazi(21, "bold")
+    duyuru_title["font"] = yazi(30, "bold")
+    credit["font"] = yazi(76)
 
-        genel_ayar_alan.columnconfigure(0, minsize=e.width * 0.10)
-        genel_ayar_alan.columnconfigure(1, minsize=e.width * 0.45)
-        genel_ayar_alan.columnconfigure(2, minsize=e.width * 0.10)
+    saat["font"] = yazi(19, "bold")
+    tarih["font"] = yazi(44)
+    durum["font"] = yazi(30, "bold")
+    kalan_sure["font"] = yazi(44)
+    derecelabel["font"] = yazi(22, "bold")
+    durumlabel["font"] = yazi(44)
 
-        meter_size = max(min(e.width, e.height), 50)
-        metre.configure(
-            metersize=max(int(meter_size * (1 / 4) - 20), 50),
-            textfont=("Helvetica", max(int(meter_size * (1 / 35)), 8), "bold"),
-            subtextfont=("Helvetica", max(int(meter_size * (1 / 65)), 7), "bold"),
-            meterthickness=max(int(meter_size * (1 / 65)), 3),
-        )
+    yemekliste["font"] = yazi(46)
+    nobetciliste["font"] = yazi(46)
+    yks_yazi["font"] = yazi(48)
+    sozlabel["font"] = yazi(62)
 
-        saat["font"] = font.Font(
-            size=max(min(e.width, e.height) // 25, 8), weight="bold"
-        )
-        tarih["font"] = font.Font(
-            size=max(min(e.width, e.height) // 25, 8), weight="bold"
-        )
-        durum["font"] = font.Font(
-            size=max(min(e.width, e.height) // 25, 8), weight="bold"
-        )
-        kalan_sure["font"] = font.Font(
-            size=max(min(e.width, e.height) // 25, 8), weight="bold"
-        )
-        sozlabel["font"] = font.Font(
-            size=max(min(e.width, e.height) // 50, 8), weight="bold"
-        )
+    for etiket in kart_etiketleri:
+        etiket["font"] = yazi(68, "bold")
 
-        baslik["font"] = font.Font(
-            size=max(min(e.width, e.height) // 20, 10), weight="bold"
-        )
-        duyuru_title["font"] = font.Font(
-            size=max(min(e.width, e.height) // 50, 8), weight="bold"
-        )
-        # print(font.Font(size=max(min(e.width, e.height) // 50, 8), weight="bold").measure(duyuru_title["text"]))
-        credit["font"] = font.Font(
-            size=max(min(e.width, e.height) // 65, 8), weight="bold"
-        )
+    duyuru_rozeti.yenile(yazi(76, "bold"))
+    canli_rozeti.yenile(yazi(70, "bold"))
 
-        derecelabel["font"] = font.Font(
-            size=max(min(e.width, e.height) // 20, 10), weight="bold"
-        )
-        durumlabel["font"] = font.Font(
-            size=max(min(e.width, e.height) // 30, 9), weight="bold"
-        )
-        yemekliste["font"] = font.Font(
-            size=max(min(e.width, e.height) // 30, 9), weight="bold"
-        )
-        nobetciliste["font"] = font.Font(
-            size=max(min(e.width, e.height) // 30, 9), weight="bold"
-        )
+    olcer = max(int(BIRIM / 8.5), 70)
+    metre.configure(
+        metersize=olcer,
+        meterthickness=max(int(BIRIM / 130), 4),
+        textfont=yazi(34, "bold"),
+        subtextfont=yazi(70, "bold"),
+    )
 
-        sozlabel["wraplength"] = max(e.width // 4 - 10, 50)
-        idx = (
-            titles.index(duyuru_title["text"]) if duyuru_title["text"] in titles else 0
-        )
-        image_path = images_dir(f"img_{idx}.png")
-        if not os.path.isfile(image_path):
-            image_path = images_dir("img_0.png")
-        with Image.open(image_path) as img:
-            image = ImageTk.PhotoImage(
-                img.copy().resize((max(e.width // 2, 1), max(e.height // 8 * 5, 1)))
-            )
-        duyuru.itemconfigure(img_item, image=image)
+    sozlabel["wraplength"] = max(int(e.width * 0.23) - 2 * (EDGE + CARD_PAD), 80)
+    yemekliste["wraplength"] = max(int(e.width * 0.23) - 2 * (EDGE + CARD_PAD), 80)
+    nobetciliste["wraplength"] = max(int(e.width * 0.23) - 2 * (EDGE + CARD_PAD), 80)
 
 
 def zaman():
@@ -578,8 +972,6 @@ def zaman():
 
 
 def degisim():
-    global image  # global image, img_item
-
     hava_durumu = get_weather()
     derecelabel["text"] = hava_durumu[0]
     durumlabel["text"] = hava_durumu[1]
@@ -587,17 +979,7 @@ def degisim():
     sozlabel["text"] = random.choice(sozler)
     duyuru_title["text"] = random.choice(titles) if titles else "Duyuru bulunamadı"
 
-    s_width = max(screen.winfo_width(), 1)
-    s_height = max(screen.winfo_height(), 1)
-    idx = titles.index(duyuru_title["text"]) if duyuru_title["text"] in titles else 0
-    image_path = images_dir(f"img_{idx}.png")
-    if not os.path.isfile(image_path):
-        image_path = images_dir("img_0.png")
-    with Image.open(image_path) as img:
-        image = ImageTk.PhotoImage(
-            img.copy().resize((max(s_width // 2, 1), max(s_height // 8 * 5, 1)))
-        )
-    duyuru.itemconfigure(img_item, image=image)
+    duyuru_gorseli(zorla=True)
 
     duyuru.after(25000, degisim)
 
@@ -657,7 +1039,7 @@ def _default_settings():
             "Pazar",
         ],
         "sozler": [
-            "Başarı, küçük çabaların tekrar tekrar yapılmasıdır.", 
+            "Başarı, küçük çabaların tekrar tekrar yapılmasıdır.",
             "Ayağını tokenınına göre uzat.",
             "AI'ın geleceği parlak, ama insanın geleceği daha parlak.",
             "Hayatta en hakiki mürşit ilimdir, fendir.",
@@ -666,7 +1048,8 @@ def _default_settings():
             "Başarı, hayal gücünün sınırlarını zorlamaktır.",
             "Hayatta en önemli şey, başkalarına yardım etmektir.",
             "Başarı, sabır ve azimle gelir.",
-            "Hayatta en önemli şey, kendini geliştirmektir."],
+            "Hayatta en önemli şey, kendini geliştirmektir.",
+        ],
         "dates": {
             "okul_acilis": datetime.datetime.now(timezone).strftime("%d.%m.%Y"),
             "yks": (
@@ -708,7 +1091,7 @@ def _load_settings():
     try:
         with open(settings_file, "r", encoding="utf-8") as file:
             data = json.load(file)
-    except OSError, json.JSONDecodeError:
+    except (OSError, json.JSONDecodeError):
         data = _default_settings()
 
     defaults = _default_settings()
@@ -742,7 +1125,7 @@ for tag_day, item_day in ziller.items():
     for tag_saat, item_saat in item_day.items():
         try:
             datetime.datetime.strptime(item_saat, "%H:%M").replace(tzinfo=timezone)
-        except TypeError, ValueError:
+        except (TypeError, ValueError):
             continue
         list_zil.append([0, tag_day, tag_saat, item_saat])
 
@@ -757,197 +1140,171 @@ prev_item_of_list[0][0] = -1
 next_item_of_list[0][0] = 1
 
 
+# Pano paleti ttkbootstrap teması olarak kaydedilir; böylece Meter, Entry,
+# Button ve DateEntry gibi ttk bileşenleri de aynı koyu dili kullanır.
+standard.STANDARD_THEMES[THEME_NAME] = {"type": "dark", "colors": dict(THEME_COLORS)}
+
 screen = ttk.Window(
-    themename=settings["bg_theme"],
+    themename=THEME_NAME,
     title=settings["title"],
     size=(800, 500),
     minsize=(800, 500),
 )
 screen.attributes("-fullscreen", True)
+screen.configure(background=INK)
 
 style: ttk.Style = screen.style
-theme_colors = style.colors
 
-# print(type(theme_colors))
+_font_sec()
+BIRIM = max(min(screen.winfo_screenheight(), screen.winfo_screenwidth() * 9 / 16), 320)
 
-BG = theme_colors.bg  # type: ignore
-FG = theme_colors.fg  # type: ignore
-INPUT_BG = theme_colors.inputbg  # type: ignore
-INPUT_FG = theme_colors.inputfg  # type: ignore
-BORDER = theme_colors.border  # type: ignore
+# Ölçerin boş kalan kısmı (kanal) referans tasarımdaki sönük halkaya çekilir.
+style.configure("success.Meter.TLabel", space=TRACK, background=SURFACE)
+style.configure("Metersubtxt.TLabel", background=SURFACE, foreground=TEXT_MUTED)
+# Halka yeşil kalırken ortadaki sayı beyaz okunur.
+style.configure("PanoSayac.TLabel", background=SURFACE, foreground=TEXT)
 
-ana_menu = tk.Frame(screen, background=BG)
+# Ayarlar ekranındaki ttk bileşenleri kart yüzeyi üzerinde durur.
+style.configure("TLabel", background=SURFACE, foreground=TEXT)
+style.configure("TFrame", background=SURFACE)
+
+kart_etiketleri: list[tk.Label] = []
+
+
+def _etiketle(parent, metin):
+    etiket = kart_etiketi(parent, metin)
+    kart_etiketleri.append(etiket)
+    return etiket
+
+
+# ================================ Ana pano ================================
+
+ana_menu = tk.Frame(screen, background=INK)
 ana_menu.pack(expand=True, fill="both")
 
-# ----------Frame----------
-saat_alan = tk.Frame(
-    ana_menu,
-    width=200,
-    height=150,
-    highlightbackground=BORDER,
-    highlightthickness=2,
-    background=BG,
-)
-derse_kalan_alan = tk.Frame(
-    ana_menu,
-    width=200,
-    height=150,
-    highlightbackground=BORDER,
-    highlightthickness=2,
-    background=BG,
-)
-yks_alan = tk.Frame(
-    ana_menu,
-    width=200,
-    height=150,
-    highlightbackground=BORDER,
-    highlightthickness=2,
-    background=BG,
-)
-bilgi_alan = tk.Frame(
-    ana_menu,
-    width=200,
-    height=150,
-    highlightbackground=BORDER,
-    highlightthickness=2,
-    background=BG,
-)
+alt_bant = tk.Frame(ana_menu, background=INK)
+alt_bant.pack(side="bottom", fill="x")
 
-baslik_alan = tk.Frame(
-    ana_menu,
-    width=400,
-    height=150,
-    highlightbackground=BORDER,
-    highlightthickness=2,
-    background=BG,
-)
-duyuru_alan = tk.Frame(
-    ana_menu,
-    width=400,
-    height=450,
-    highlightbackground=BORDER,
-    highlightthickness=2,
-    background=BG,
-)
+govde = tk.Frame(ana_menu, background=INK)
+govde.pack(side="top", fill="both", expand=True, padx=EDGE, pady=(EDGE, GAP))
 
-havadurumu_alan = tk.Frame(
-    ana_menu,
-    width=200,
-    height=150,
-    highlightbackground=BORDER,
-    highlightthickness=2,
-    background=BG,
-)
-yemek_alan = tk.Frame(
-    ana_menu,
-    width=200,
-    height=225,
-    highlightbackground=BORDER,
-    highlightthickness=2,
-    background=BG,
-)
-nobetci_alan = tk.Frame(
-    ana_menu,
-    width=200,
-    height=225,
-    highlightbackground=BORDER,
-    highlightthickness=2,
-    background=BG,
-)
+govde.rowconfigure(0, weight=1)
+govde.columnconfigure(0, weight=23, uniform="pano")
+govde.columnconfigure(1, weight=54, uniform="pano")
+govde.columnconfigure(2, weight=23, uniform="pano")
 
-saat_alan.grid(row=0, column=0, sticky="nwes", rowspan=2)
-derse_kalan_alan.grid(row=2, column=0, sticky="nwes", rowspan=2)
-yks_alan.grid(row=4, column=0, sticky="nwes", rowspan=2)
-bilgi_alan.grid(row=6, column=0, sticky="nwes", rowspan=2)
+sol_sutun = tk.Frame(govde, background=INK)
+orta_sutun = tk.Frame(govde, background=INK)
+sag_sutun = tk.Frame(govde, background=INK)
 
-baslik_alan.grid(row=0, column=1, sticky="nwes", rowspan=2)
-duyuru_alan.grid(row=2, column=1, sticky="nwes", rowspan=6)
+sol_sutun.grid(row=0, column=0, sticky="nsew")
+orta_sutun.grid(row=0, column=1, sticky="nsew", padx=GAP)
+sag_sutun.grid(row=0, column=2, sticky="nsew")
 
-havadurumu_alan.grid(row=0, column=2, sticky="nwes", rowspan=2)
-yemek_alan.grid(row=2, column=2, sticky="nwes", rowspan=3)
-nobetci_alan.grid(row=5, column=2, sticky="nwes", rowspan=3)
+# ---------------------------- Sol sütun ----------------------------
+saat_alan = Kart(sol_sutun)
+saat_alan.pack(fill="x")
 
-ayarlar_menu = tk.Frame(screen, background=BG)
+derse_kalan_alan = Kart(sol_sutun)
+derse_kalan_alan.pack(fill="x", pady=(GAP, 0))
+
+yks_alan = Kart(sol_sutun)
+yks_alan.pack(fill="x", pady=(GAP, 0))
+
+bilgi_alan = tk.Frame(sol_sutun, background=INK)
+bilgi_alan.pack(side="bottom", fill="x", pady=(GAP, 0))
+
+# ---------------------------- Orta sütun ----------------------------
+baslik_alan = tk.Frame(orta_sutun, background=INK)
+baslik_alan.pack(fill="x", pady=(0, GAP))
+
+duyuru_alan = Kart(orta_sutun, dikey_esnek=True)
+duyuru_alan.pack(fill="both", expand=True)
+
+# ---------------------------- Sağ sütun ----------------------------
+havadurumu_alan = Kart(sag_sutun)
+havadurumu_alan.pack(fill="x")
+
+yemek_alan = Kart(sag_sutun, dikey_esnek=True)
+yemek_alan.pack(fill="both", expand=True, pady=(GAP, 0))
+
+nobetci_alan = Kart(sag_sutun, dikey_esnek=True)
+nobetci_alan.pack(fill="both", expand=True, pady=(GAP, 0))
+
+# ---------------------------- Alt bant ----------------------------
+tk.Frame(alt_bant, background=LINE, height=1).pack(fill="x")
+alt_ic = tk.Frame(alt_bant, background=INK)
+alt_ic.pack(fill="x", padx=EDGE, pady=14)
+
+
+# =============================== Ayarlar ===============================
+
+ayarlar_menu = tk.Frame(screen, background=INK)
 ayarlar_menu.pack(expand=True, fill="both")
 
-ziller_alan = tk.Frame(
-    ayarlar_menu,
-    width=300,
-    height=600,
-    highlightbackground=BORDER,
-    highlightthickness=2,
-    background=BG,
-)
-genel_ayar_alan = tk.Frame(
-    ayarlar_menu,
-    width=500,
-    height=300,
-    highlightbackground=BORDER,
-    highlightthickness=2,
-    background=BG,
-)
-yazilar_alan = tk.Frame(
-    ayarlar_menu,
-    width=500,
-    height=300,
-    highlightbackground=BORDER,
-    highlightthickness=2,
-    background=BG,
-)
+ayar_govde = tk.Frame(ayarlar_menu, background=INK)
+ayar_govde.pack(fill="both", expand=True, padx=EDGE, pady=EDGE)
 
-ziller_alan.grid(row=0, column=0, sticky="nwes", rowspan=2)
-genel_ayar_alan.grid(row=0, column=1, sticky="nwes")
-yazilar_alan.grid(row=1, column=1, sticky="nwes")
+ayar_govde.rowconfigure(0, weight=0)
+ayar_govde.rowconfigure(1, weight=1)
+ayar_govde.columnconfigure(0, weight=36, uniform="ayar")
+ayar_govde.columnconfigure(1, weight=64, uniform="ayar")
 
-zil_frame_kaydetme = Settings(ziller_alan)
+ziller_alan = Kart(ayar_govde, dikey_esnek=True)
+genel_ayar_alan = Kart(ayar_govde)
+yazilar_alan = Kart(ayar_govde, dikey_esnek=True)
+
+ziller_alan.grid(row=0, column=0, rowspan=2, sticky="nsew")
+genel_ayar_alan.grid(row=0, column=1, sticky="new", padx=(GAP, 0))
+yazilar_alan.grid(row=1, column=1, sticky="nsew", padx=(GAP, 0), pady=(GAP, 0))
+
+# ----- Ziller -----
+_etiketle(ziller_alan.govde, "Zil Programı").pack(fill="x", pady=(0, 16))
+
+zil_frame_kaydetme = Settings(ziller_alan.govde)
 zil_frame_kaydetme.pack(fill="both", expand=True)
 
-yemek_liste_frame = tk.Frame(
-    genel_ayar_alan, highlightbackground=BORDER, highlightthickness=0, background=BG
-)
-yemek_liste_frame.grid(row=1, column=1, sticky="nwes")
+# ----- Genel ayarlar -----
+_etiketle(genel_ayar_alan.govde, "Genel Ayarlar").pack(fill="x", pady=(0, 18))
 
-nobet_liste_frame = tk.Frame(
-    genel_ayar_alan, highlightbackground=BORDER, highlightthickness=0, background=BG
-)
-nobet_liste_frame.grid(row=2, column=1, sticky="nwes")
 
-okul_adi_frame = tk.Frame(
-    genel_ayar_alan, highlightbackground=BORDER, highlightthickness=0, background=BG
-)
-okul_adi_frame.grid(row=3, column=1, sticky="nwes")
+def _ayar_satiri(baslik_metni):
+    """Ayar formunda başlıklı bir satır alanı oluşturur."""
+    satir = tk.Frame(genel_ayar_alan.govde, background=SURFACE)
+    satir.pack(fill="x", pady=(0, 16))
+    tk.Label(
+        satir,
+        text=baslik_metni,
+        background=SURFACE,
+        foreground=TEXT_MUTED,
+        font=yazi(62),
+        anchor="w",
+    ).pack(fill="x", pady=(0, 7))
+    alan = tk.Frame(satir, background=SURFACE)
+    alan.pack(fill="x")
+    return alan
 
-okul_tarih_frame = tk.Frame(
-    genel_ayar_alan, highlightbackground=BORDER, highlightthickness=0, background=BG
-)
-okul_tarih_frame.grid(row=4, column=1, sticky="nwes")
 
-okul_tarih2_frame = tk.Frame(
-    genel_ayar_alan, highlightbackground=BORDER, highlightthickness=0, background=BG
-)
-okul_tarih2_frame.grid(row=5, column=1, sticky="nwes")
-
-save_button_frame = tk.Frame(
-    genel_ayar_alan, highlightbackground=BORDER, highlightthickness=0, background=BG
-)
-save_button_frame.grid(row=7, column=1, sticky="nwes")
+okul_adi_frame = _ayar_satiri("Okul Adı")
+yemek_liste_frame = _ayar_satiri("Yemek Listesi")
+nobet_liste_frame = _ayar_satiri("Nöbetçi Listesi")
+okul_tarih_frame = _ayar_satiri("Okul Açılış Tarihi")
+okul_tarih2_frame = _ayar_satiri("YKS Sınav Tarihi")
+save_button_frame = tk.Frame(genel_ayar_alan.govde, background=SURFACE)
+save_button_frame.pack(fill="x", pady=(8, 0))
 
 # ----------Settings----------
-yks_son_label = ttk.Label(okul_tarih2_frame, text="YKS Sınav Tarihi:")
-yks_son_de = ttk.DateEntry(okul_tarih2_frame)
-yks_son_label.pack(side=tk.LEFT, padx=5, anchor="center")
-yks_son_de.pack(side=tk.RIGHT, padx=5, fill="x", expand=True, anchor="center")
+yks_son_de = ttk.DateEntry(okul_tarih2_frame, bootstyle="secondary")
+yks_son_de.pack(fill="x", expand=True)
 
-yks_ilk_label = ttk.Label(okul_tarih_frame, text="Okul Açılış Tarihi:")
-yks_ilk_de = ttk.DateEntry(okul_tarih_frame)
-yks_ilk_label.pack(side=tk.LEFT, padx=5, anchor="center")
-yks_ilk_de.pack(side=tk.RIGHT, padx=5, fill="x", expand=True, anchor="center")
+yks_ilk_de = ttk.DateEntry(okul_tarih_frame, bootstyle="secondary")
+yks_ilk_de.pack(fill="x", expand=True)
 
 
 def _dateentry_get(entry):
     try:
         return entry.get_date().strftime("%d.%m.%Y")
-    except AttributeError, ValueError:
+    except (AttributeError, ValueError):
         return entry.get()
 
 
@@ -968,34 +1325,52 @@ nobetci_liste_var = tk.StringVar()
 yemek_liste_var = tk.StringVar()
 # okul_adi_var.trace("w", change_okul_adi)
 
-okul_adi_label = ttk.Label(okul_adi_frame, text="Okul Adı:")
-okul_adi_txt = ttk.Entry(okul_adi_frame, textvariable=okul_adi_var)
+okul_adi_txt = _giris_kutusu(okul_adi_frame, textvariable=okul_adi_var)
 okul_adi_var.set(settings["okul_adi"])
-okul_adi_label.pack(side=tk.LEFT, padx=5, anchor="center")
-okul_adi_txt.pack(side=tk.RIGHT, padx=5, fill="x", expand=True, anchor="center")
+okul_adi_txt.pack(fill="x", expand=True, ipady=6)
 
-yemek_liste_txt = ttk.Entry(yemek_liste_frame, textvariable=yemek_liste_var)
-yemek_save_button = ttk.Button(
-    yemek_liste_frame,
-    text="Dosya Seç",
-    command=lambda: file_open(text_var=yemek_liste_var),
+yemek_liste_txt = _giris_kutusu(yemek_liste_frame, textvariable=yemek_liste_var)
+yemek_save_button = _dugme(
+    yemek_liste_frame, "Dosya Seç", lambda: file_open(text_var=yemek_liste_var)
 )
-yemek_save_button.pack(side=tk.RIGHT, padx=5, anchor="center")
-yemek_liste_txt.pack(side=tk.LEFT, padx=5, fill="x", expand=True, anchor="center")
+yemek_save_button.pack(side=tk.RIGHT, padx=(10, 0), anchor="center")
+yemek_liste_txt.pack(side=tk.LEFT, fill="x", expand=True, anchor="center", ipady=6)
 
-nobetci_liste_txt = ttk.Entry(nobet_liste_frame, textvariable=nobetci_liste_var)
-nobetci_save_button = ttk.Button(
-    nobet_liste_frame,
-    text="Dosya Seç",
-    command=lambda: file_open(text_var=nobetci_liste_var),
+nobetci_liste_txt = _giris_kutusu(nobet_liste_frame, textvariable=nobetci_liste_var)
+nobetci_save_button = _dugme(
+    nobet_liste_frame, "Dosya Seç", lambda: file_open(text_var=nobetci_liste_var)
 )
-nobetci_save_button.pack(side=tk.RIGHT, padx=5, anchor="center")
-nobetci_liste_txt.pack(side=tk.LEFT, padx=5, fill="x", expand=True, anchor="center")
+nobetci_save_button.pack(side=tk.RIGHT, padx=(10, 0), anchor="center")
+nobetci_liste_txt.pack(side=tk.LEFT, fill="x", expand=True, anchor="center", ipady=6)
 
-save_button = ttk.Button(
-    save_button_frame, text="Kaydet", bootstyle="success", command=save_settings
-)
-save_button.pack(anchor="center")
+save_button = _dugme(save_button_frame, "Kaydet", save_settings, vurgu=True)
+save_button.pack(fill="x", ipady=4)
+
+# ----- Kısayollar -----
+_etiketle(yazilar_alan.govde, "Kısayollar").pack(fill="x", pady=(0, 16))
+for _tus, _aciklama in (
+    ("F11", "Tam ekran aç / kapat"),
+    ("Esc", "Pano ve ayarlar arasında geçiş"),
+):
+    _satir = tk.Frame(yazilar_alan.govde, background=SURFACE)
+    _satir.pack(fill="x", pady=(0, 10))
+    tk.Label(
+        _satir,
+        text=f" {_tus} ",
+        background=SURFACE_2,
+        foreground=TEXT,
+        font=yazi(62, "bold"),
+        padx=8,
+        pady=3,
+    ).pack(side=tk.LEFT)
+    tk.Label(
+        _satir,
+        text=_aciklama,
+        background=SURFACE,
+        foreground=TEXT_MUTED,
+        font=yazi(62),
+        anchor="w",
+    ).pack(side=tk.LEFT, padx=(12, 0))
 
 menuler = [ana_menu, ayarlar_menu]
 
@@ -1012,86 +1387,167 @@ yks = datetime.datetime.strptime(settings["dates"]["yks"], "%d.%m.%Y").replace(
 meter_total = max((yks - ilk).days, 1)
 meter_used = min(max((yks - now).days, 0), meter_total)
 
+# ============================== Bileşenler ==============================
+
+# ----- Saat -----
+_etiketle(saat_alan.govde, "Saat").pack(fill="x", pady=(0, 10))
+
+saat = kart_degeri(saat_alan.govde, "00:00:00", bolen=19)
+saat.pack(fill="x")
+
+tarih = kart_alt_degeri(saat_alan.govde, "1/1/2000", bolen=44)
+tarih.pack(fill="x", pady=(6, 0))
+
+# ----- Ders programı -----
+_etiketle(derse_kalan_alan.govde, "Ders Programı").pack(fill="x", pady=(0, 10))
+
+durum = kart_degeri(derse_kalan_alan.govde, "1.Ders", bolen=30)
+durum.pack(fill="x")
+
+kalan_sure = kart_alt_degeri(derse_kalan_alan.govde, "00:10:00", bolen=44)
+kalan_sure.pack(fill="x", pady=(6, 0))
+
+# ----- YKS sayacı -----
+yks_ic = tk.Frame(yks_alan.govde, background=SURFACE)
+yks_ic.pack(fill="x")
+
 metre = ttk.Meter(
-    yks_alan,
+    yks_ic,
+    bootstyle="success",
     metersize=130,
-    padding=10,
+    padding=0,
     amountused=meter_used,
     amounttotal=meter_total,
     metertype="full",
-    subtext="YKS'ye kalan gün",
+    subtext="",
     interactive=False,
-    textfont=("Helvetica", 20, "bold"),
-    subtextfont=("Helvetica", 10, "bold"),
-    meterthickness=10,
-    #     bootstyle=ttk.DEFAULT
+    textfont=yazi(34, "bold"),
+    subtextfont=yazi(70, "bold"),
+    meterthickness=8,
 )
-metre.pack(expand=True)
+metre.pack(side=tk.LEFT)
 
-# ----------Components----------
-baslik = ttk.Label(baslik_alan, text=settings["okul_adi"], anchor="center")
-baslik.pack(expand=True)
+try:  # ttkbootstrap sürümüne göre iç etiket adı değişebilir
+    metre.text_center_label.configure(style="PanoSayac.TLabel")
+except (AttributeError, tk.TclError):
+    pass
 
-saat = ttk.Label(saat_alan, text="00:00:00", anchor="center")
-saat.pack(expand=True)
-
-tarih = ttk.Label(saat_alan, text="1/1/2000", anchor="center")
-tarih.pack(expand=True)
-
-durum = ttk.Label(derse_kalan_alan, text="1.Ders", anchor="center")
-durum.pack(expand=True)
-
-kalan_sure = ttk.Label(derse_kalan_alan, text="00:10:00", anchor="center")
-kalan_sure.pack(expand=True)
-
-yemekliste = tk.Label(
-    yemek_alan,
-    text=yemekyemek(settings["files"]["yemek_listesi"]),
+yks_yazi = tk.Label(
+    yks_ic,
+    text="YKS'ye\nkalan gün",
+    background=SURFACE,
+    foreground=TEXT_MUTED,
+    font=yazi(48),
+    anchor="w",
     justify="left",
-    background=BG,
-    foreground=FG,
 )
-yemekliste.pack(fill=tk.BOTH, expand=True)
+yks_yazi.pack(side=tk.LEFT, padx=(18, 0))
 
-nobetciliste = tk.Label(
-    nobetci_alan,
-    text=nobetci(settings["files"]["nobetci_listesi"]),
-    background=BG,
-    foreground=FG,
+# ----- Özlü söz -----
+sozlabel = tk.Label(
+    bilgi_alan,
+    text=sozler[0],
+    background=INK,
+    foreground=TEXT_FAINT,
+    font=yazi(62),
+    anchor="w",
+    justify="left",
+    wraplength=240,
 )
-nobetciliste.pack(fill=tk.BOTH, expand=True)
+sozlabel.pack(fill="x", padx=(CARD_PAD - 8, 0))
 
-derecelabel = ttk.Label(havadurumu_alan, text="25°", anchor="center")
-derecelabel.pack(expand=True)
+# ----- Başlık ve canlı rozeti -----
+baslik = tk.Label(
+    baslik_alan,
+    text=settings["okul_adi"],
+    background=INK,
+    foreground=TEXT,
+    font=yazi(21, "bold"),
+    anchor="w",
+)
+baslik.pack(side=tk.LEFT)
 
-durumlabel = ttk.Label(havadurumu_alan, text="Güneşli", anchor="center")
-durumlabel.pack(expand=True)
+canli_rozeti = Rozet(
+    baslik_alan, "Canlı", renk=TEXT_MUTED, dolgu=SURFACE, kenar=LINE, nokta=ACCENT
+)
+canli_rozeti.pack(side=tk.RIGHT, anchor="center")
 
-sozlabel = ttk.Label(bilgi_alan, text=sozler[0], anchor="center", wraplength=200)
-sozlabel.pack(expand=True)
+# ----- Duyuru -----
+duyuru_ust = tk.Frame(duyuru_alan.govde, background=SURFACE)
+duyuru_ust.pack(fill="x")
 
-duyuru_title = ttk.Label(duyuru_alan, text="Kocaeli Fen Lisesi", anchor="center")
-duyuru_title.pack(fill="x", pady=(5, 0))
+duyuru_rozeti = Rozet(duyuru_ust, aralikli("Duyuru"))
+duyuru_rozeti.pack(anchor="center")
 
-duyuru = tk.Canvas(duyuru_alan, background=BG, highlightthickness=0)
-duyuru.pack(expand=True, fill="both", pady=(5, 5))
+duyuru_title = tk.Label(
+    duyuru_alan.govde,
+    text="Kocaeli Fen Lisesi",
+    background=SURFACE,
+    foreground=TEXT,
+    font=yazi(30, "bold"),
+    anchor="center",
+    justify="center",
+)
+duyuru_title.pack(fill="x", pady=(18, 22))
+
+duyuru = tk.Canvas(
+    duyuru_alan.govde, background=SURFACE, highlightthickness=0, borderwidth=0
+)
+duyuru.pack(expand=True, fill="both")
 
 save_images()  # img_0.png (veya yer tutucu görsel) burada oluşturulur
-with Image.open(images_dir("img_0.png")) as initial_image:
-    image = ImageTk.PhotoImage(
-        initial_image.copy().resize(
-            (
-                max(screen.winfo_screenwidth() // 2, 1),
-                max(screen.winfo_screenheight() // 8 * 5, 1),
-            )
-        )
-    )
-img_item = duyuru.create_image(0, 0, image=image, anchor=tk.NW)
+img_item = duyuru.create_image(0, 0, anchor="center")
+duyuru.bind("<Configure>", lambda e: duyuru_gorseli())
 
-credit = ttk.Label(
-    duyuru_alan, text="Yusuf Bayraktar && Yusuf Hasan Onkun", anchor="center"
+# ----- Hava durumu -----
+_etiketle(havadurumu_alan.govde, "Hava Durumu").pack(fill="x", pady=(0, 10))
+
+derecelabel = kart_degeri(havadurumu_alan.govde, "25°", bolen=22)
+derecelabel.pack(fill="x")
+
+durumlabel = kart_alt_degeri(havadurumu_alan.govde, "Güneşli", bolen=44)
+durumlabel.pack(fill="x", pady=(6, 0))
+
+# ----- Yemekler -----
+_etiketle(yemek_alan.govde, "Yemekler").pack(fill="x", pady=(0, 14))
+
+yemekliste = tk.Label(
+    yemek_alan.govde,
+    text=govde_metni(yemekyemek(settings["files"]["yemek_listesi"])),
+    background=SURFACE,
+    foreground=TEXT,
+    font=yazi(46),
+    anchor="nw",
+    justify="left",
+    wraplength=240,
 )
-credit.pack(fill="x")
+yemekliste.pack(fill="both", expand=True)
+
+# ----- Nöbetçi öğretmen -----
+_etiketle(nobetci_alan.govde, "Nöbetçi Öğretmen").pack(fill="x", pady=(0, 14))
+
+nobetciliste = tk.Label(
+    nobetci_alan.govde,
+    text=govde_metni(nobetci(settings["files"]["nobetci_listesi"])),
+    background=SURFACE,
+    foreground=TEXT,
+    font=yazi(46),
+    anchor="nw",
+    justify="left",
+    wraplength=240,
+)
+nobetciliste.pack(fill="both", expand=True)
+
+# ----- Alt bant -----
+credit = tk.Label(
+    alt_ic,
+    text="Yusuf Bayraktar && Yusuf Hasan Onkun",
+    background=INK,
+    foreground=TEXT_FAINT,
+    font=yazi(76),
+    anchor="e",
+)
+credit.pack(side=tk.RIGHT)
 
 screen.bind("<Configure>", resize)
 screen.bind("<F11>", fullscreen)
@@ -1109,8 +1565,8 @@ nobetci_liste_txt.insert(
     tk.END, string=settings["files"]["nobetci_listesi"]
 )  # os.path.join(current_dir, settings["files"]["nobetci_listesi"])
 yemek_liste_txt.insert(tk.END, string=settings["files"]["yemek_listesi"])
-nobetciliste["text"] = nobetci(settings["files"]["nobetci_listesi"])
-yemekliste["text"] = yemekyemek(settings["files"]["yemek_listesi"])
+nobetciliste["text"] = govde_metni(nobetci(settings["files"]["nobetci_listesi"]))
+yemekliste["text"] = govde_metni(yemekyemek(settings["files"]["yemek_listesi"]))
 
 
 screen.mainloop()
