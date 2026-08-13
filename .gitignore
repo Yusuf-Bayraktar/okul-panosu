@@ -1,0 +1,39 @@
+# Test / deneme dosyaları
+deneme.py
+sprittte.py
+zaman.py
+zaman2.py
+selecting_file.py
+ScrollableFrame2.py
+new.py
+nobet_cekme.py
+yemek_cekme.py
+tabula.py
+
+ziller.json
+
+example.xlsx
+liste.xlsx
+yemekler.xlsx
+test.csv
+
+martnobetlistesi.pdf
+martyemeklistesi.pdf
+
+qwerty.bat
+otgactivate.txt
+
+Spire.Pdf-10.2.0-py3-none-win_amd64.whl
+
+Resimler/eski/*
+
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv

@@ -1,0 +1,30 @@
+[project]
+name = "pano2024"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Yusuf Bayraktar", email = "yusufbayraktar2006@outlook.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "bs4>=0.0.2",
+    "openpyxl>=3.1.5",
+    "pandas>=3.0.5",
+    "requests>=2.34.2",
+    "ttkbootstrap>=2.2.0",
+    "tzlocal>=5.4.4",
+]
+
+[project.scripts]
+pano2024 = "pano2024:main"
+
+[build-system]
+requires = ["uv_build>=0.12.2,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.16.2",
+]
