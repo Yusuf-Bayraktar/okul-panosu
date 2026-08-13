@@ -220,24 +220,48 @@ def switch_menu(menu: tk.Frame | ttk.Frame | tk.Event | None = None):
                 break
 
 
-def temizle_yemek(yemekk, gunn):
-    if gunn in list(yemekk.keys()) and isinstance(yemekk[gunn], str):
-        return yemekk[gunn].replace("\n", " ").split("/")
+def temizle_yemek(yemekler: dict, gun: str) -> list[str]:
+    for tarih, yemek in yemekler.items():
+        if isinstance(tarih, pd.Timestamp):
+            tarih = tarih.strftime("%d.%m.%Y")
+        else:
+            tarih = str(tarih).strip()
+
+        if tarih != gun:
+            continue
+
+        if not isinstance(yemek, str):
+            return []
+
+        return [item.strip() for item in yemek.replace("\n", " ").split("/") if item.strip()]
+
     return []
 
 
-def temizle_nobet(nobett, gunn):
-    if gunn in list(nobett.keys()) and isinstance(nobett[gunn], str):
-        return " ".join([x.capitalize() for x in nobett[gunn].split(" ")])
+def temizle_nobet(nobetler: dict, gun: str) -> str:
+    for tarih, nobet in nobetler.items():
+        if isinstance(tarih, pd.Timestamp):
+            tarih = tarih.strftime("%d.%m.%Y")
+        else:
+            tarih = str(tarih).strip()
+
+        if tarih != gun:
+            continue
+
+        if not isinstance(nobet, str):
+            return ""
+
+        return " ".join([x.capitalize() for x in nobetler[gun].split(" ")])
     return ""
 
 
 def nobetci(file_directory: str | None = None):
     if not (file_directory is None):
         if os.path.isfile(file_directory):
-            df = pd.read_excel(file_directory, index_col=0)
+            df = pd.read_excel(file_directory)  # , index_col=0)
+            df["Tarih"] = pd.to_datetime(df["Tarih"], dayfirst=True, errors="coerce").dt.strftime("%d.%m.%Y")
             gun = datetime.datetime.now(tz=timezone).strftime("%d.%m.%Y")
-            nobetler = df.to_dict()
+            nobetler = df.set_index("Tarih").to_dict()
 
             nobet1 = temizle_nobet(nobetler.get("1. KAT", {}), gun)
             nobet2 = temizle_nobet(nobetler.get("2. KAT", {}), gun)
@@ -253,16 +277,20 @@ def nobetci(file_directory: str | None = None):
 
 
 def yemekyemek(file_directory: str | None = None):
-    if not (file_directory is None):
+    if file_directory is not None:
         if os.path.isfile(file_directory):
-            df = pd.read_excel(file_directory, index_col=0)
+            df = pd.read_excel(file_directory)  # , index_col=0
+            df["TARİH"] = pd.to_datetime(df["TARİH"], dayfirst=True, errors="coerce").dt.strftime("%d.%m.%Y")
             gun = datetime.datetime.now(tz=timezone).strftime("%d.%m.%Y")
-            yemekler = df.to_dict()
+            yemekler = df.set_index("TARİH").to_dict()
 
-            yemek_sabah = temizle_yemek(yemekler.get("KAHVALTI", {}), gun)  # noqa: F841
+            yemek_sabah = temizle_yemek(yemekler.get("KAHVALTI", {"": "piyuv"}), gun)  # noqa: F841
             yemek_oglen = temizle_yemek(yemekler.get("ÖĞLEN", {}), gun)
             yemek_aksam = temizle_yemek(yemekler.get("AKŞAM", {}), gun)  # noqa: F841
             yemek_ara = temizle_yemek(yemekler.get("ARA ÖĞÜN", {}), gun)  # noqa: F841
+
+            # print(yemekler)
+            # print(yemekler.get("KAHVALTI", {"": "piyuv"}))
 
             return "Yemekler:\n\n{}".format("\n".join(yemek_oglen))
         else:
