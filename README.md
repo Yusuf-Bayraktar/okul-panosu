@@ -21,6 +21,13 @@ pip install pandas ttkbootstrap tzlocal requests openpyxl bs4 --break-system-pac
 
 ## **Dosya Yapısı**
 
-- `okul_panosu.py` — çoğu özelliğin bulunduğu ana dosya
-- `settings.json` — ayarların kaydedildiği dosya
-- `Resimler/` — duyuru için indrilen resimlerin depolandığı klasör
+- `okul_panosu_main.py` — panonun ana dosyası (`python okul_panosu_main.py`)
+- `settings.json` — ayarların kaydedildiği dosya; göreli dosya yolları ana dosyanın klasörüne göre çözülür
+- `Resimler/` — duyuru için indirilen resimlerin depolandığı klasör
+- `veri/` — yemek ve nöbetçi listeleri (okulun PDF'leri ve panonun okuduğu Excel dosyaları)
+- `araclar/` — PDF listelerini Excel'e çeviren betikler (`pdf_to_excel_yemekler.py`, `pdf_to_excel_nobetciler.py`)
+- `belgeler/` — tasarım görselleri, sunum ve duyuru belgeleri
+- `ui_denemesi/` — farklı bir arayüz denemesi (`okul_panosu_yeni.py`)
+- `eski_surum/` — önceki sürüm (`okulPanosu.py`)
+- `denemeler/` — küçük deneme betikleri ve geçici dosyalar
+- `src/pano2024/` — ileride taşınacak paket yapısı

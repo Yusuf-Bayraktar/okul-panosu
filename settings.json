@@ -1,7 +1,7 @@
 {
   "files": {
-    "yemek_listesi": "C:/Users/Yusuf/Desktop/Projects/Pano2024/martyemeklistesi2.xlsx",
-    "nobetci_listesi": "C:/Users/Yusuf/Desktop/Projects/Pano2024/martnobetlistesi2.xlsx",
+    "yemek_listesi": "veri/martyemeklistesi2.xlsx",
+    "nobetci_listesi": "veri/martnobetlistesi2.xlsx",
     "resim_klasor": "Resimler"
   },
   "dates": {

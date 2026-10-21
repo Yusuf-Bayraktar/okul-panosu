@@ -3,19 +3,23 @@ from pathlib import Path
 import pandas as pd
 import pdfplumber
 
+VERI_KLASORU = Path(__file__).resolve().parent.parent / "veri"
+
 COLUMNS = [
-    "TARİH",
-    "GÜN",
-    "KAHVALTI",
-    "ÖĞLEN",
-    "AKŞAM",
-    "ARA ÖĞÜN",
+    "Tarih",
+    "Gün",
+    "Nöbetçi Bayan Öğretmen",
+    "Belletmen Bayan Öğretmen",
+    "1. Kat Nöbetçi Bay Öğretmen",
+    "2. Kat Nöbetçi Bay Öğretmen",
+    "Belletmen Bay Öğretmen"
 ]
 
 
 def temizle_metin(metin: str | None) -> str:
     if not metin:
         return ""
+
     return " ".join(str(metin).replace("\n", " ").split())
 
 
@@ -37,28 +41,28 @@ def pdf_to_excel(pdf_path: str | Path, excel_path: str | Path) -> None:
                         continue
                     row = [temizle_metin(cell) for cell in row]
 
-                    if row[0] == "TARİH":
+                    if row[0] == "Tarih":
                         continue
                     if len(row) != len(COLUMNS):
                         continue
-
+                    
                     rows.append(row)
 
     df = pd.DataFrame(rows, columns=COLUMNS)
 
-    df["TARİH"] = pd.to_datetime(
-        df["TARİH"],
+    df["Tarih"] = pd.to_datetime(
+        df["Tarih"],
         format="%d.%m.%Y",
         errors="coerce",
     ).dt.strftime("%d.%m.%Y")
 
-    df = df.dropna(subset=["TARİH"])
+    df = df.dropna(subset=["Tarih"])
 
     df.to_excel(excel_path, index=False)
 
 
 if __name__ == "__main__":
     pdf_to_excel(
-        "2026subatyemeklistesi.pdf",
-        "2026subatyemeklistesiexcel.xlsx",
+        VERI_KLASORU / "2026ocakbelletmenlistesi.pdf",
+        VERI_KLASORU / "2026ocakbelletmenlistesiexcel.xlsx",
     )
