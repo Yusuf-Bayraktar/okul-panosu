@@ -1,33 +1,105 @@
-# ****Okul Panosu****
+# Okul Panosu
 
-KFL adına yapılmış bir okul panosu projesi. içerisinde birçok özellik barındırır ve kullanımı oldukça kolaydır. Verileri excel dosyalarından okur.
+Kocaeli Fen Lisesi (KFL) için hazırlanmış dijital okul panosu. Okuldaki bir ekranda tam ekran çalışır; saati, zil durumunu, YKS'ye kalan günü, hava durumunu, duyuruları, günün yemeğini ve nöbetçi öğretmenleri tek ekranda gösterir. Yemek ve nöbet listelerini Excel dosyalarından okur.
 
-## **Özellikler**
+## Özellikler
 
-- Hava Durumu
-- Güncel duyurular
-- Zil Sistemi
-- YKS'ye kalan gün metriği
-- Yemekhanedeki günün menüsü
-- Okul/Yurt nöbetçi öğretmenlerin listesi
-- Tarih ve Saat
-- Özlü sözler bölümü
+- **Tarih ve saat**, saniyede bir güncellenir
+- **Zil sistemi:** O anki ders/teneffüs ve bir sonraki zile kalan süre. Her gün için ayrı zil programı tanımlanabilir.
+- **YKS sayacı:** Okul açılışından YKS'ye kadar geçen sürenin göstergesi ve kalan gün sayısı
+- **Hava durumu:** Kocaeli için anlık sıcaklık ve durum
+- **Duyurular:** Okulun web sitesindeki duyuru görselleri ve başlıkları
+- **Yemek menüsü:** Günün öğle yemeği
+- **Nöbetçi öğretmenler:** Günün kat nöbetçileri ve belletmen
+- **Özlü sözler:** Ayarlardaki listeden rastgele bir söz
 
-## **Kurulum**
+Hava durumu, duyuru ve özlü söz her 25 saniyede bir yenilenir.
+
+## Kurulum
+
+Python 3.14 gerekir. Proje [uv](https://docs.astral.sh/uv/) ile yönetilir:
 
 ```bash
-pip install pandas ttkbootstrap tzlocal requests openpyxl bs4 --break-system-packages
+uv sync
 ```
 
-## **Dosya Yapısı**
+uv kullanmıyorsanız bağımlılıkları pip ile kurabilirsiniz:
 
-- `okul_panosu_main.py` — panonun ana dosyası (`python okul_panosu_main.py`)
-- `settings.json` — ayarların kaydedildiği dosya; göreli dosya yolları ana dosyanın klasörüne göre çözülür
-- `Resimler/` — duyuru için indirilen resimlerin depolandığı klasör
-- `veri/` — yemek ve nöbetçi listeleri (okulun PDF'leri ve panonun okuduğu Excel dosyaları)
-- `araclar/` — PDF listelerini Excel'e çeviren betikler (`pdf_to_excel_yemekler.py`, `pdf_to_excel_nobetciler.py`)
-- `belgeler/` — tasarım görselleri, sunum ve duyuru belgeleri
-- `ui_denemesi/` — farklı bir arayüz denemesi (`okul_panosu_yeni.py`)
-- `eski_surum/` — önceki sürüm (`okulPanosu.py`)
-- `denemeler/` — küçük deneme betikleri ve geçici dosyalar
-- `src/pano2024/` — ileride taşınacak paket yapısı
+```bash
+pip install pandas openpyxl ttkbootstrap pillow tzlocal requests beautifulsoup4 pdfplumber
+```
+
+## Çalıştırma
+
+```bash
+uv run python okul_panosu_main.py
+```
+
+Pano tam ekran açılır.
+
+| Kısayol | İşlev |
+|---|---|
+| `F11` | Tam ekranı aç / kapat |
+| `Esc` | Pano ile ayarlar ekranı arasında geçiş |
+
+## Ayarlar
+
+Tüm ayarlar `settings.json` dosyasında tutulur. Bu ayarlar programdaki ayarlar ekranından da değiştirilebilir; değişikliklerin uygulanması için programı yeniden başlatmak gerekir. Dosya yoksa varsayılan ayarlarla oluşturulur.
+
+| Anahtar | Açıklama |
+|---|---|
+| `okul_adi`, `title` | Ekranda görünen okul adı ve pencere başlığı |
+| `bg_theme` | ttkbootstrap teması (ör. `solarized-dark`) |
+| `files.yemek_listesi` | Yemek listesi Excel dosyası |
+| `files.nobetci_listesi` | Nöbetçi listesi Excel dosyası |
+| `files.resim_klasor` | Duyuru görsellerinin indirileceği klasör |
+| `dates.okul_acilis`, `dates.yks` | YKS sayacı için başlangıç ve sınav tarihi (`GG.AA.YYYY`) |
+| `days`, `ziller` | Günler ve her günün zil programı (`"1.Ders": "09:00"` biçiminde) |
+| `sozler` | Özlü sözler listesi |
+
+Dosya yolları göreli verilebilir (ör. `veri/martyemeklistesi2.xlsx`). Göreli yollar `okul_panosu_main.py` dosyasının bulunduğu klasöre göre çözülür; böylece aynı ayarlar Windows'ta ve macOS'ta çalışır. Yol bulunamazsa program açılışta dosya seçmenizi ister.
+
+## Yemek ve nöbet listeleri
+
+Okulun yayımladığı aylık PDF listeleri, `araclar/` altındaki betiklerle Excel'e çevrilir:
+
+```bash
+uv run python araclar/pdf_to_excel_yemekler.py
+```
+
+```bash
+uv run python araclar/pdf_to_excel_nobetciler.py
+```
+
+Betikler PDF'leri `veri/` klasöründen okur ve Excel dosyasını yine oraya yazar. Dosya adları her betiğin sonundaki `__main__` bloğunda yer alır.
+
+Panonun beklediği sütunlar:
+
+- **Yemek listesi:** `TARİH`, `KAHVALTI`, `ÖĞLEN`, `AKŞAM`, `ARA ÖĞÜN`. Yemekler hücre içinde `/` ile ayrılır.
+- **Nöbetçi listesi:** `Tarih`, `1. KAT`, `2. KAT`, `BELLETMEN`
+
+Tarihler `GG.AA.YYYY` biçiminde olmalıdır. Not: PDF'ten üretilen nöbetçi dosyasında sütun adları farklıdır; ayrıntılar için [plan.md](plan.md) dosyasına bakın.
+
+## Dosya Yapısı
+
+```
+okul_panosu_main.py   Panonun ana dosyası
+settings.json         Ayarlar
+Resimler/             İndirilen duyuru görselleri
+veri/                 Yemek ve nöbetçi listeleri (PDF ve Excel)
+araclar/              PDF listelerini Excel'e çeviren betikler
+belgeler/             Tasarım görselleri, sunum ve duyuru belgeleri
+ui_denemesi/          Kart tabanlı koyu arayüz denemesi (kendi settings.json'u ile)
+eski_surum/           Önceki sürüm (okulPanosu.py)
+denemeler/            Deneme betikleri ve geçici dosyalar
+src/pano2024/         İleride kodun taşınacağı paket yapısı
+plan.md               Yol haritası
+```
+
+## Yol Haritası
+
+Planlanan geliştirmeler (tüm öğünlerin gösterilmesi, duyurular için daha sağlam bir kaynak, paket yapısına geçiş vb.) [plan.md](plan.md) dosyasındadır.
+
+## Geliştirenler
+
+Yusuf Bayraktar ve Yusuf Hasan Onkun
