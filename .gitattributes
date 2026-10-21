@@ -1,0 +1,15 @@
+# Satır sonları: depoda LF saklanır, çalışma kopyasında işletim sistemine
+# göre çevrilir (Windows'ta CRLF, macOS'ta LF).
+* text=auto
+
+# Windows betikleri her yerde CRLF kalmalı.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# İkili dosyalar
+*.png binary
+*.jpg binary
+*.pdf binary
+*.xlsx binary
+*.pptx binary
+*.whl binary
