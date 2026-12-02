@@ -7,13 +7,13 @@ Kocaeli Fen Lisesi (KFL) için hazırlanmış dijital okul panosu. Okuldaki bir 
 - **Tarih ve saat**, saniyede bir güncellenir
 - **Zil sistemi:** O anki ders/teneffüs ve bir sonraki zile kalan süre. Her gün için ayrı zil programı tanımlanabilir.
 - **YKS sayacı:** Okul açılışından YKS'ye kadar geçen sürenin göstergesi ve kalan gün sayısı
-- **Hava durumu:** Kocaeli için anlık sıcaklık ve durum
-- **Duyurular:** Okulun web sitesindeki duyuru görselleri ve başlıkları
-- **Yemek menüsü:** Günün öğle yemeği
-- **Nöbetçi öğretmenler:** Günün kat nöbetçileri ve belletmen
+- **Hava durumu:** Kocaeli için anlık sıcaklık ve durum ([Open-Meteo](https://open-meteo.com), anahtar gerekmez)
+- **Duyurular:** `duyurular/` klasörüne konan görseller; klasör boşsa okulun web sitesindeki duyurular
+- **Yemek menüsü:** O saatteki öğün: 07.00-09.00 kahvaltı, 09.00-14.00 öğle, 14.00-20.00 akşam yemeği. 20.00'den sonra "Öğünler bugünlük bitti" yazar.
+- **Nöbetçi öğretmenler:** Günün kat nöbetçileri, bayan nöbetçi ve belletmenler
 - **Özlü sözler:** Ayarlardaki listeden rastgele bir söz
 
-Hava durumu, duyuru ve özlü söz her 25 saniyede bir yenilenir.
+Duyuru ve özlü söz her 25 saniyede, hava durumu 10 dakikada, okul sitesi 30 dakikada bir yenilenir. Yemek kartı öğün saati, nöbet kartı gün değişince güncellenir; uzun listelerde yazı karta sığacak kadar küçülür.
 
 ## Kurulum
 
@@ -52,12 +52,21 @@ Tüm ayarlar `settings.json` dosyasında tutulur. Bu ayarlar programdaki ayarlar
 | `bg_theme` | ttkbootstrap teması (ör. `solarized-dark`) |
 | `files.yemek_listesi` | Yemek listesi Excel dosyası |
 | `files.nobetci_listesi` | Nöbetçi listesi Excel dosyası |
-| `files.resim_klasor` | Duyuru görsellerinin indirileceği klasör |
+| `files.duyuru_klasor` | Elle eklenen duyuru görsellerinin klasörü (varsayılan `duyurular`) |
+| `files.resim_klasor` | Siteden indirilen duyuru görsellerinin klasörü |
 | `dates.okul_acilis`, `dates.yks` | YKS sayacı için başlangıç ve sınav tarihi (`GG.AA.YYYY`) |
 | `days`, `ziller` | Günler ve her günün zil programı (`"1.Ders": "09:00"` biçiminde) |
 | `sozler` | Özlü sözler listesi |
 
 Dosya yolları göreli verilebilir (ör. `veri/martyemeklistesi2.xlsx`). Göreli yollar `okul_panosu_main.py` dosyasının bulunduğu klasöre göre çözülür; böylece aynı ayarlar Windows'ta ve macOS'ta çalışır. Yol bulunamazsa program açılışta dosya seçmenizi ister.
+
+## Duyurular
+
+Duyuru göstermek için görselleri `duyurular/` klasörüne koyun (`.png`, `.jpg`, `.gif`, `.bmp`, `.webp`). Pano klasörü her 25 saniyede bir kontrol eder, yeniden başlatmak gerekmez.
+
+- Başlık dosya adından alınır: `01_Veli Toplantısı.jpg` ekranda "Veli Toplantısı" olarak görünür. Baştaki sayı yalnız sırayı belirler, `_` boşluğa çevrilir.
+- Görseller dosya adı sırasıyla döner ve oranı bozulmadan sığdırılır.
+- Klasörde görsel yoksa duyurular okulun web sitesinden alınır. Site de erişilemezse son alınan duyurular, hiç yoksa "Duyuru bulunamadı" gösterilir.
 
 ## Yemek ve nöbet listeleri
 
@@ -85,7 +94,8 @@ Tarihler `GG.AA.YYYY` biçiminde olmalıdır.
 ```
 okul_panosu_main.py   Panonun ana dosyası
 settings.json         Ayarlar
-Resimler/             İndirilen duyuru görselleri
+duyurular/            Elle eklenen duyuru görselleri
+Resimler/             Siteden indirilen duyuru görselleri
 veri/                 Yemek ve nöbetçi listeleri (PDF ve Excel)
 araclar/              PDF listelerini Excel'e çeviren betikler
 belgeler/             Tasarım görselleri, sunum ve duyuru belgeleri

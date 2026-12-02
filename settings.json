@@ -2,7 +2,8 @@
   "files": {
     "yemek_listesi": "veri/martyemeklistesi2.xlsx",
     "nobetci_listesi": "veri/martnobetlistesi2.xlsx",
-    "resim_klasor": "Resimler"
+    "resim_klasor": "Resimler",
+    "duyuru_klasor": "duyurular"
   },
   "dates": {
     "okul_acilis": "13.08.2026",

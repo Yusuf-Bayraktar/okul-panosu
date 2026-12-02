@@ -42,3 +42,7 @@ wheels/
 
 # macOS
 .DS_Store
+
+# Okulun yerel duyuru görselleri (klasör depoda boş tutulur)
+duyurular/*
+!duyurular/.gitkeep

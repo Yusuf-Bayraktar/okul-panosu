@@ -11,9 +11,9 @@ Okul panosunun bundan sonraki adımları. Ana sürüm `okul_panosu_main.py`; hed
 
 ## Orta vade
 
-- [ ] **Tüm öğünler:** Yemek kartında şimdilik yalnızca öğle yemeği gösteriliyor. Kahvaltı, akşam yemeği ve ara öğün de eklenmeli (veri zaten okunuyor).
-- [ ] **Duyurular için sağlam bir yöntem:** Şu an okul sitesinin HTML'i belirli CSS sınıflarına göre ayrıştırılıyor ve kodda sabit bir çerez değeri var. Site değişirse pano yer tutucu görsel gösteriyor. RSS/duyuru akışı, elle yönetilen bir duyuru klasörü veya benzeri daha kararlı bir kaynağa geçilmeli.
-- [ ] **Hava durumu:** weather.com HTML ayrıştırması kırılgan; Open-Meteo zaten yedek olarak kullanılıyor. Doğrudan Open-Meteo'ya geçilip weather.com kısmı kaldırılabilir.
+- [x] **Tüm öğünler:** Yemek kartında şimdilik yalnızca öğle yemeği gösteriliyor. Kahvaltı, akşam yemeği ve ara öğün de eklenmeli (veri zaten okunuyor).
+- [x] **Duyurular için sağlam bir yöntem:** Şu an okul sitesinin HTML'i belirli CSS sınıflarına göre ayrıştırılıyor ve kodda sabit bir çerez değeri var. Site değişirse pano yer tutucu görsel gösteriyor. RSS/duyuru akışı, elle yönetilen bir duyuru klasörü veya benzeri daha kararlı bir kaynağa geçilmeli.
+- [x] **Hava durumu:** weather.com HTML ayrıştırması kırılgan; Open-Meteo zaten yedek olarak kullanılıyor. Doğrudan Open-Meteo'ya geçilip weather.com kısmı kaldırılabilir.
 
 ## Uzun vade
 

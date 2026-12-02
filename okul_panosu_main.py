@@ -5,6 +5,7 @@ import json
 import os
 import random
 import re
+import threading
 import tkinter as tk
 from io import BytesIO
 
@@ -17,7 +18,7 @@ import pandas as pd
 import requests
 import ttkbootstrap as ttk
 from bs4 import BeautifulSoup
-from PIL import Image, ImageTk
+from PIL import Image, ImageOps, ImageTk
 
 try:
     from tzlocal import get_localzone
@@ -234,7 +235,7 @@ def temizle_yemek(yemekler: dict, gun: str) -> list[str]:
         if not isinstance(yemek, str):
             return []
 
-        return [item.strip() for item in yemek.replace("\n", " ").split("/") if item.strip()]
+        return [" ".join(item.split()) for item in yemek.split("/") if item.strip()]
 
     return []
 
@@ -246,6 +247,24 @@ def tr_buyuk(metin: str) -> str:
 def tr_kucuk(metin: str) -> str:
     return metin.replace("İ", "i").replace("I", "ı").lower()
 
+
+# Yemek kartı o saatteki tek öğünü gösterir: (başlangıç saati, Excel sütunu, başlık).
+# Son satırın sütunu None: o saatten ertesi sabaha kadar öğün gösterilmez.
+OGUN_SAATLERI = [
+    (datetime.time(7, 0), "KAHVALTI", "Kahvaltı"),
+    (datetime.time(9, 0), "ÖĞLEN", "Öğle Yemeği"),
+    (datetime.time(14, 0), "AKŞAM", "Akşam Yemeği"),
+    (datetime.time(20, 0), None, None),
+]
+
+
+def simdiki_ogun(saat: datetime.time) -> tuple[str | None, str | None]:
+    """Verilen saatteki öğünün (Excel sütunu, başlık) bilgisini döndürür."""
+    sonuc: tuple[str | None, str | None] = (None, None)  # gece yarısından ilk öğüne kadar
+    for baslangic, sutun, baslik in OGUN_SAATLERI:
+        if saat >= baslangic:
+            sonuc = (sutun, baslik)
+    return sonuc
 
 # Nöbetçi kartındaki satırlar: (anahtar, ekranda görünen etiket)
 NOBET_SATIRLARI = [
@@ -354,19 +373,24 @@ def yemekyemek(file_directory: str | None = None):
         file_directory = veri_yolu(file_directory)
         if os.path.isfile(file_directory):
             df = pd.read_excel(file_directory)  # , index_col=0
-            df["TARİH"] = pd.to_datetime(df["TARİH"], dayfirst=True, errors="coerce").dt.strftime("%d.%m.%Y")
-            gun = datetime.datetime.now(tz=timezone).strftime("%d.%m.%Y")
+            # Başlıklardaki satır sonu, fazla boşluk ve harf farkları eşlemeyi bozmasın
+            df.columns = [" ".join(tr_buyuk(str(s)).split()) for s in df.columns]
+            if "TARİH" not in df.columns:
+                return "Yemek listesinde TARİH sütunu bulunamadı."
+
+            df["TARİH"] = pd.to_datetime(
+                df["TARİH"], dayfirst=True, errors="coerce"
+            ).dt.strftime("%d.%m.%Y")
+            simdi = datetime.datetime.now(tz=timezone)
+            sutun, baslik = simdiki_ogun(simdi.time())
+            if sutun is None:
+                return "Yemekler:\n\nÖğünler bugünlük bitti."
+
             yemekler = df.set_index("TARİH").to_dict()
-
-            yemek_sabah = temizle_yemek(yemekler.get("KAHVALTI", {"": "piyuv"}), gun)  # noqa: F841
-            yemek_oglen = temizle_yemek(yemekler.get("ÖĞLEN", {}), gun)
-            yemek_aksam = temizle_yemek(yemekler.get("AKŞAM", {}), gun)  # noqa: F841
-            yemek_ara = temizle_yemek(yemekler.get("ARA ÖĞÜN", {}), gun)  # noqa: F841
-
-            # print(yemekler)
-            # print(yemekler.get("KAHVALTI", {"": "piyuv"}))
-
-            return "Yemekler:\n\n{}".format("\n".join(yemek_oglen))
+            ogun = temizle_yemek(yemekler.get(sutun, {}), simdi.strftime("%d.%m.%Y"))
+            if not ogun:
+                return f"{baslik}:\n\nBugün için kayıt yok."
+            return f"{baslik}:\n\n" + "\n".join(ogun)
         else:
             secilen = file_open("Yemek Dosyası Bulunamadı", yemek_liste_var)
             if secilen:
@@ -402,31 +426,59 @@ def goreli_yol(yol: str) -> str:
     return goreli.replace(os.sep, "/")
 
 
-def get_weather(
-    website_url="https://weather.com/tr-TR/weather/today/l/a9f1b602789b18490af6eca782e76a7167e2d8e27398a1eb6bb1ae20c47522b8",
-):
-    # burayı silmek lazım
-    try:
-        with requests.Session() as session:
-            response = session.get(
-                url=website_url, timeout=5, headers={"User-Agent": "Mozilla/5.0"}
-            )
-            response.raise_for_status()
-            soup = BeautifulSoup(response.text, "html.parser")
-            derece = soup.find("span", {"class": "CurrentConditions--tempValue--MHmYY"})
-            durum = soup.find("div", {"class": "CurrentConditions--phraseValue--mZC_p"})
-            if derece is not None and durum is not None:
-                return derece.get_text(strip=True), durum.get_text(strip=True)
-    except requests.exceptions.RequestException, AttributeError:
-        pass
+HAVA_KODLARI = {
+    0: "Açık",
+    1: "Çoğunlukla açık",
+    2: "Parçalı bulutlu",
+    3: "Kapalı",
+    45: "Sisli",
+    48: "Kırağılı sis",
+    51: "Çiseleme",
+    53: "Çiseleme",
+    55: "Yoğun çiseleme",
+    56: "Dondurucu çiseleme",
+    57: "Dondurucu çiseleme",
+    61: "Hafif yağmurlu",
+    63: "Yağmurlu",
+    65: "Kuvvetli yağmur",
+    66: "Dondurucu yağmur",
+    67: "Dondurucu yağmur",
+    71: "Hafif kar",
+    73: "Kar yağışlı",
+    75: "Kuvvetli kar",
+    77: "Kar taneli",
+    80: "Sağanak",
+    81: "Sağanak",
+    82: "Kuvvetli sağanak",
+    85: "Kar sağanağı",
+    86: "Kuvvetli kar sağanağı",
+    95: "Gök gürültülü",
+    96: "Dolu ve gök gürültülü",
+    99: "Dolu ve gök gürültülü",
+}
 
-    # weather.com HTML yapısı değiştiği için anahtarsız Open-Meteo ile Kocaeli hava durumunu çekiyoruz.
+# Open-Meteo verisi ~15 dakikada bir yenilenir; her 25 saniyede istek atmak
+# hem gereksiz hem de istek sürerken arayüzü dondurur.
+HAVA_YENILEME_SURESI = datetime.timedelta(minutes=10)
+_hava_onbellek: dict = {"zaman": None, "deger": ("—", "Bilinmiyor")}
+
+
+def get_weather(enlem: float = 40.7654, boylam: float = 29.9408):
+    """Kocaeli için (sıcaklık, durum) döndürür. Anahtarsız Open-Meteo API'si kullanılır.
+
+    İstek başarısız olursa son başarılı değer gösterilmeye devam eder.
+    """
+    simdi = datetime.datetime.now(tz=timezone)
+    son = _hava_onbellek["zaman"]
+    if son is not None and simdi - son < HAVA_YENILEME_SURESI:
+        return _hava_onbellek["deger"]
+
     try:
         response = requests.get(
             "https://api.open-meteo.com/v1/forecast",
             params={
-                "latitude": 40.7654,
-                "longitude": 29.9408,
+                "latitude": enlem,
+                "longitude": boylam,
                 "current": "temperature_2m,weather_code",
                 "timezone": "Europe/Istanbul",
             },
@@ -434,34 +486,18 @@ def get_weather(
         )
         response.raise_for_status()
         current = response.json()["current"]
-        weather_codes = {
-            0: "Açık",
-            1: "Çoğunlukla açık",
-            2: "Parçalı bulutlu",
-            3: "Kapalı",
-            45: "Sisli",
-            48: "Sisli",
-            51: "Çiseleme",
-            53: "Çiseleme",
-            55: "Çiseleme",
-            61: "Yağmurlu",
-            63: "Yağmurlu",
-            65: "Kuvvetli yağmur",
-            71: "Kar yağışlı",
-            73: "Kar yağışlı",
-            75: "Kuvvetli kar",
-            80: "Sağanak",
-            81: "Sağanak",
-            82: "Kuvvetli sağanak",
-            95: "Gök gürültülü",
-            96: "Gök gürültülü",
-            99: "Gök gürültülü",
-        }
-        return f"{round(current['temperature_2m'])}°C", weather_codes.get(
-            current["weather_code"], "Bilinmiyor"
+        deger = (
+            f"{round(current['temperature_2m'])}°C",
+            HAVA_KODLARI.get(current["weather_code"], "Bilinmiyor"),
         )
     except requests.exceptions.RequestException, KeyError, TypeError, ValueError:
-        return "—", "Bilinmiyor"
+        # Bir dakika sonra tekrar dene, o zamana kadar eski değeri göster
+        _hava_onbellek["zaman"] = simdi - HAVA_YENILEME_SURESI + datetime.timedelta(minutes=1)
+        return _hava_onbellek["deger"]
+
+    _hava_onbellek["zaman"] = simdi
+    _hava_onbellek["deger"] = deger
+    return deger
 
 
 def component_resize(component=None, width=1, height=1):
@@ -470,68 +506,179 @@ def component_resize(component=None, width=1, height=1):
         component["height"] = int(height)
 
 
-def save_images():
-    global titles
-    titles = []
+OKUL_SITESI = "https://kocaelifenlisesi.meb.k12.tr/"
+RESIM_UZANTILARI = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"}
+SITE_YENILEME_SURESI = datetime.timedelta(minutes=30)
+SITE_HATA_BEKLEME = datetime.timedelta(minutes=5)
 
-    os.makedirs(
-        os.path.join(current_dir, settings["files"]["resim_klasor"]), exist_ok=True
-    )
+duyurular: list[tuple[str, str]] = []  # ekranda dönen (başlık, görsel yolu) çiftleri
+_duyuru_sira = -1  # degisim() her çağrıda bir artırır; ilk gösterilen 0
+_site: dict = {"duyurular": [], "son_deneme": None, "calisiyor": False, "yeni": None}
 
+
+def duyuru_basligi(dosya_adi: str) -> str:
+    """Dosya adından başlık üretir: "01_Veli Toplantısı.jpg" -> "Veli Toplantısı"."""
+    ad = os.path.splitext(dosya_adi)[0]
+    ad = re.sub(r"^\d+[\s._-]+", "", ad)  # sıralama için verilen "01_" gibi ön ek
+    return " ".join(ad.replace("_", " ").split()) or dosya_adi
+
+
+def yerel_duyurular() -> list[tuple[str, str]]:
+    """settings'teki duyuru klasöründeki görselleri dosya adı sırasıyla döndürür."""
+    klasor = veri_yolu(settings["files"].get("duyuru_klasor") or "duyurular")
+    if not os.path.isdir(klasor):
+        return []
+    sonuc = []
+    for ad in sorted(os.listdir(klasor), key=str.casefold):
+        yol = os.path.join(klasor, ad)
+        if ad.startswith(".") or not os.path.isfile(yol):
+            continue
+        if os.path.splitext(ad)[1].lower() not in RESIM_UZANTILARI:
+            continue
+        try:
+            with Image.open(yol):  # yalnız başlığı okur, açılamayan dosyayı atla
+                pass
+        except OSError:
+            continue
+        sonuc.append((duyuru_basligi(ad), yol))
+    return sonuc
+
+
+def site_duyurulari() -> list[tuple[str, str]]:
+    """Okul sitesinin ana sayfasındaki slayttan (başlık, görsel) çiftlerini indirir.
+
+    Başlık, görselin alt metninden alınır; böylece başlık ve görsel hep aynı
+    duyuruya aittir. Hata olursa nedenini yazdırır ve boş liste döndürür.
+    """
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     try:
-        session = requests.Session()
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36",
-            "Cookie": "__atuvc=1%7C11%2C1%7C12%2C0%7C13%2C0%7C14%2C1%7C15; __utmz=94102791.1695717018.5.2.utmcsr=google|utmccn=(organic)|utmcmd=organic|utmctr=(not%20provided); __utma=94102791.601451462.1666681422.1695721575.1695723907.8; __utmc=94102791; __utmb=94102791.6.10.1695723907",
-        }
-        params = {
-            "na_id": "2022102507034214400428171098",
-            "format": "html",
-            "platformId": 1,
-        }
-        response = session.get(
-            url="https://kocaelifenlisesi.meb.k12.tr",
-            params=params,
-            headers=headers,
-            timeout=8,
-        )
-        soup = BeautifulSoup(response.text, "html.parser")
-        row = soup.find("div", {"class": "owl-carousel owl-theme main-carousel"})
-        div_haber = soup.find("div", {"class": "col-xl-4 haberler mt-4 mt-xl-0"})
+        response = requests.get(OKUL_SITESI, headers=headers, timeout=8)
+        response.raise_for_status()
+        alan = BeautifulSoup(response.text, "html.parser").select_one("div.main-carousel")
+        if alan is None:
+            raise ValueError("duyuru slaytı bulunamadı, sayfa yapısı değişmiş olabilir")
+        gorseller = alan.select("div.item img")
+    except (requests.exceptions.RequestException, ValueError) as hata:
+        print(f"Duyurular siteden alınamadı: {hata}")
+        return []
 
-        if row is None or div_haber is None:
-            raise ValueError("Sayfa yapısı değişmiş, duyuru alanı bulunamadı.")
+    os.makedirs(images_dir(""), exist_ok=True)
+    sonuc = []
+    for img in gorseller:
+        src = str(img.get("src") or "")
+        if not src:
+            continue
+        baslik = " ".join(str(img.get("alt") or "").split()) or "Duyuru"
+        yol = images_dir(f"img_{len(sonuc)}.png")
+        try:
+            yanit = requests.get(urljoin(OKUL_SITESI, src), headers=headers, timeout=8)
+            yanit.raise_for_status()
+            with Image.open(BytesIO(yanit.content)) as resim:
+                # Önce geçici dosyaya yaz: ekranda gösterilen dosya yarım kalmasın
+                resim.convert("RGB").save(yol + ".tmp", format="PNG")
+            os.replace(yol + ".tmp", yol)
+        except (requests.exceptions.RequestException, OSError) as hata:
+            print(f"Duyuru görseli indirilemedi ({baslik}): {hata}")
+            continue
+        sonuc.append((baslik, yol))
+    if not sonuc:
+        print("Duyurular siteden alınamadı: slaytta indirilebilen görsel yok")
+    return sonuc
 
-        base_url = "https://kocaelifenlisesi.meb.k12.tr/"
-        for i, src in enumerate(row.find_all("img")):
-            src_url = urljoin(base_url, str(src.get("src", "")))
-            if not src_url:
-                continue
-            response = requests.get(src_url, timeout=8, headers=headers)
-            response.raise_for_status()
-            with Image.open(BytesIO(response.content)) as img:
-                img.convert("RGB").save(images_dir(f"img_{i}.png"))
 
-        for title in div_haber.find_all("p"):
-            text = title.get_text(" ", strip=True)
-            if text:
-                titles.append(text)
-    except requests.exceptions.RequestException, ValueError, AttributeError, OSError:
-        pass
+def _site_arka_planda():
+    _site["yeni"] = site_duyurulari()
+    _site["calisiyor"] = False
 
-    if not titles or not os.path.isfile(images_dir("img_0.png")):
-        # Site erişilemezse veya yapısı değiştiyse boş bir yer tutucu görsel oluştur
-        placeholder_title = "Duyuru bulunamadı"
-        placeholder = Image.new("RGB", (800, 500), color=(230, 230, 230))
-        placeholder.save(images_dir("img_0.png"))
-        titles = [placeholder_title]
 
-    return "sa"  # :)
+def yer_tutucu_duyuru() -> tuple[str, str]:
+    yol = images_dir("yer_tutucu.png")
+    if not os.path.isfile(yol):
+        os.makedirs(images_dir(""), exist_ok=True)
+        Image.new("RGB", (800, 500), color=(230, 230, 230)).save(yol)
+    return ("Duyuru bulunamadı", yol)
+
+
+def duyurulari_yenile(bekle: bool = False):
+    """Duyuru listesini günceller: yerel klasörde görsel varsa onlar, yoksa okul sitesi.
+
+    Site 30 dakikada bir arka planda yenilenir (bekle=True ise açılışta olduğu gibi
+    beklenir); başarısız olursa son başarılı liste gösterilmeye devam eder.
+    """
+    global duyurular
+    yerel = yerel_duyurular()
+    if yerel:
+        duyurular = yerel
+        return
+
+    if _site["yeni"] is not None:  # arka plandaki indirme bitti
+        if _site["yeni"]:
+            _site["duyurular"] = _site["yeni"]
+        else:
+            _site["son_deneme"] -= SITE_YENILEME_SURESI - SITE_HATA_BEKLEME
+        _site["yeni"] = None
+
+    simdi = datetime.datetime.now(tz=timezone)
+    son = _site["son_deneme"]
+    if not _site["calisiyor"] and (son is None or simdi - son >= SITE_YENILEME_SURESI):
+        _site["son_deneme"] = simdi
+        if bekle:
+            _site["duyurular"] = site_duyurulari() or _site["duyurular"]
+            if not _site["duyurular"]:
+                _site["son_deneme"] -= SITE_YENILEME_SURESI - SITE_HATA_BEKLEME
+        else:
+            _site["calisiyor"] = True
+            threading.Thread(target=_site_arka_planda, daemon=True).start()
+
+    duyurular = _site["duyurular"] or [yer_tutucu_duyuru()]
+
+
+def duyuru_goster(genislik: int, yukseklik: int):
+    """Sıradaki duyurunun başlığını ve görselini, oranını bozmadan kutuya sığdırır."""
+    global image
+    if not duyurular:
+        return
+    baslik, yol = duyurular[_duyuru_sira % len(duyurular)]
+    kutu = (max(genislik // 2, 1), max(yukseklik // 8 * 5, 1))
+    if duyuru.winfo_width() > 1 and duyuru.winfo_height() > 1:
+        kutu = (duyuru.winfo_width(), duyuru.winfo_height())  # yerleşim bittiyse gerçek boyut
+    try:
+        with Image.open(yol) as resim:
+            gorsel = ImageOps.contain(resim.convert("RGB"), kutu)
+    except OSError:
+        baslik, yol = yer_tutucu_duyuru()
+        with Image.open(yol) as resim:
+            gorsel = ImageOps.contain(resim.convert("RGB"), kutu)
+    duyuru_title["text"] = baslik
+    image = ImageTk.PhotoImage(gorsel)
+    duyuru.itemconfigure(img_item, image=image)
+    duyuru.coords(img_item, kutu[0] // 2, kutu[1] // 2)
+
+
+_kart_olcusu: dict = {"genislik": None, "yukseklik": None, "en_buyuk": 9}
+_son_gun: datetime.date | None = None  # nöbet listesinin en son okunduğu gün
+_son_ogun: tuple | None = None  # yemek kartının en son gösterdiği (gün, öğün)
+
+
+def karta_sigdir(label: tk.Label):
+    """Yazı boyutunu, metin kartın yüksekliğine sığana kadar küçültür.
+
+    Metin uzadığında (ör. dört öğün) satır kartı aşıp tüm ızgarayı
+    büyütmesin diye kullanılır. Kart ölçüsü henüz bilinmiyorsa bir şey yapmaz.
+    """
+    if _kart_olcusu["yukseklik"] is None:
+        return
+    label["wraplength"] = _kart_olcusu["genislik"]
+    aile = font.nametofont("TkDefaultFont").actual("family")
+    boyut = _kart_olcusu["en_buyuk"]
+    while True:
+        label["font"] = (aile, boyut, "bold")
+        if boyut <= 9 or label.winfo_reqheight() <= _kart_olcusu["yukseklik"]:
+            break
+        boyut -= 1
 
 
 def resize(e: tk.Event):
-    global image  # global img_item, image, titles
-
     if isinstance(e.widget, ttk.Window):
         for row in range(8):
             ana_menu.rowconfigure(row, minsize=e.height / 8)
@@ -590,26 +737,15 @@ def resize(e: tk.Event):
         durumlabel["font"] = font.Font(
             size=max(min(e.width, e.height) // 30, 9), weight="bold"
         )
-        yemekliste["font"] = font.Font(
-            size=max(min(e.width, e.height) // 30, 9), weight="bold"
-        )
-        nobetciliste["font"] = font.Font(
-            size=max(min(e.width, e.height) // 30, 9), weight="bold"
-        )
-        nobetciliste["wraplength"] = max(e.width // 4 - 10, 50)
+        # Yemek ve nöbetçi kartları 8 satırın 3'ünü, genişliğin 1/4'ünü kaplar
+        _kart_olcusu["genislik"] = max(e.width // 4 - 20, 50)
+        _kart_olcusu["yukseklik"] = max(e.height * 3 // 8 - 20, 50)
+        _kart_olcusu["en_buyuk"] = max(min(e.width, e.height) // 30, 9)
+        karta_sigdir(yemekliste)
+        karta_sigdir(nobetciliste)
 
         sozlabel["wraplength"] = max(e.width // 4 - 10, 50)
-        idx = (
-            titles.index(duyuru_title["text"]) if duyuru_title["text"] in titles else 0
-        )
-        image_path = images_dir(f"img_{idx}.png")
-        if not os.path.isfile(image_path):
-            image_path = images_dir("img_0.png")
-        with Image.open(image_path) as img:
-            image = ImageTk.PhotoImage(
-                img.copy().resize((max(e.width // 2, 1), max(e.height // 8 * 5, 1)))
-            )
-        duyuru.itemconfigure(img_item, image=image)
+        duyuru_goster(e.width, e.height)
 
 
 def zaman():
@@ -669,26 +805,29 @@ def zaman():
 
 
 def degisim():
-    global image  # global image, img_item
-
     hava_durumu = get_weather()
     derecelabel["text"] = hava_durumu[0]
     durumlabel["text"] = hava_durumu[1]
 
-    sozlabel["text"] = random.choice(sozler)
-    duyuru_title["text"] = random.choice(titles) if titles else "Duyuru bulunamadı"
+    # Pano gün boyunca açık kalabildiği için listeleri gün ve öğün değiştikçe yeniden oku
+    global _son_gun, _son_ogun
+    simdi = datetime.datetime.now(tz=timezone)
+    ogun_anahtari = (simdi.date(), simdiki_ogun(simdi.time())[0])
+    if ogun_anahtari != _son_ogun:
+        _son_ogun = ogun_anahtari
+        yemekliste["text"] = yemekyemek(settings["files"]["yemek_listesi"])
+        karta_sigdir(yemekliste)
+    if simdi.date() != _son_gun:
+        _son_gun = simdi.date()
+        nobetciliste["text"] = nobetci(settings["files"]["nobetci_listesi"])
+        karta_sigdir(nobetciliste)
 
-    s_width = max(screen.winfo_width(), 1)
-    s_height = max(screen.winfo_height(), 1)
-    idx = titles.index(duyuru_title["text"]) if duyuru_title["text"] in titles else 0
-    image_path = images_dir(f"img_{idx}.png")
-    if not os.path.isfile(image_path):
-        image_path = images_dir("img_0.png")
-    with Image.open(image_path) as img:
-        image = ImageTk.PhotoImage(
-            img.copy().resize((max(s_width // 2, 1), max(s_height // 8 * 5, 1)))
-        )
-    duyuru.itemconfigure(img_item, image=image)
+    sozlabel["text"] = random.choice(sozler)
+
+    global _duyuru_sira
+    _duyuru_sira += 1
+    duyurulari_yenile()
+    duyuru_goster(max(screen.winfo_width(), 1), max(screen.winfo_height(), 1))
 
     duyuru.after(25000, degisim)
 
@@ -766,6 +905,7 @@ def _default_settings():
         },
         "files": {
             "resim_klasor": "Resimler",
+            "duyuru_klasor": "duyurular",
             "nobetci_listesi": "",
             "yemek_listesi": "",
         },
@@ -807,6 +947,10 @@ def _load_settings():
         if key not in data or not isinstance(data[key], type(value)):
             data[key] = value
 
+    # Yeni eklenen dosya anahtarları eski settings.json dosyalarına da eklensin
+    for key, value in defaults["files"].items():
+        data["files"].setdefault(key, value)
+
     if not data.get("days"):
         data["days"] = list(defaults["days"])
     if not data.get("ziller"):
@@ -823,7 +967,6 @@ def _load_settings():
 
 
 settings = _load_settings()
-titles = []
 sozler = settings["sozler"] or [""]
 ziller: dict[str, dict[str, str]] = settings["ziller"]
 days = tuple(settings.get("days") or ziller.keys())
@@ -1168,17 +1311,10 @@ duyuru_title.pack(fill="x", pady=(5, 0))
 duyuru = tk.Canvas(duyuru_alan, background=BG, highlightthickness=0)
 duyuru.pack(expand=True, fill="both", pady=(5, 5))
 
-save_images()  # img_0.png (veya yer tutucu görsel) burada oluşturulur
-with Image.open(images_dir("img_0.png")) as initial_image:
-    image = ImageTk.PhotoImage(
-        initial_image.copy().resize(
-            (
-                max(screen.winfo_screenwidth() // 2, 1),
-                max(screen.winfo_screenheight() // 8 * 5, 1),
-            )
-        )
-    )
-img_item = duyuru.create_image(0, 0, image=image, anchor=tk.NW)
+img_item = duyuru.create_image(0, 0, anchor="center")
+duyurulari_yenile(bekle=True)  # açılışta site beklenir; ilk duyuruyu degisim() gösterir
+# Duyuru alanının boyutu değişince görseli yeniden sığdır
+duyuru.bind("<Configure>", lambda e: duyuru_goster(screen.winfo_width(), screen.winfo_height()))
 
 credit = ttk.Label(
     duyuru_alan, text="Yusuf Bayraktar && Yusuf Hasan Onkun", anchor="center"
@@ -1201,8 +1337,7 @@ nobetci_liste_txt.insert(
     tk.END, string=settings["files"]["nobetci_listesi"]
 )  # os.path.join(current_dir, settings["files"]["nobetci_listesi"])
 yemek_liste_txt.insert(tk.END, string=settings["files"]["yemek_listesi"])
-nobetciliste["text"] = nobetci(settings["files"]["nobetci_listesi"])
-yemekliste["text"] = yemekyemek(settings["files"]["yemek_listesi"])
+# Yemek ve nöbetçi listeleri degisim() içinde, gün değiştikçe okunur.
 
 
 screen.mainloop()
