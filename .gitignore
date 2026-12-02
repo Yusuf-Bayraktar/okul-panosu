@@ -26,7 +26,8 @@ otgactivate.txt
 
 Spire.Pdf-10.2.0-py3-none-win_amd64.whl
 
-Resimler/eski/*
+# Pano her açılışta duyuru görsellerini yeniden indirir
+Resimler/
 
 # Python-generated files
 __pycache__/

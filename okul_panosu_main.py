@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import random
+import re
 import tkinter as tk
 from io import BytesIO
 
@@ -238,6 +239,48 @@ def temizle_yemek(yemekler: dict, gun: str) -> list[str]:
     return []
 
 
+def tr_buyuk(metin: str) -> str:
+    return metin.replace("i", "İ").replace("ı", "I").upper()
+
+
+def tr_kucuk(metin: str) -> str:
+    return metin.replace("İ", "i").replace("I", "ı").lower()
+
+
+# Nöbetçi kartındaki satırlar: (anahtar, ekranda görünen etiket)
+NOBET_SATIRLARI = [
+    ("kat1", "1. Kat"),
+    ("kat2", "2. Kat"),
+    ("nobetci_bayan", "Bayan Nöbetçi"),
+    ("belletmen", "Belletmen"),
+    ("belletmen_bayan", "Bayan Belletmen"),
+]
+
+
+def nobet_sutunu(baslik) -> str | None:
+    """Excel sütun başlığını panonun kullandığı anahtara çevirir.
+
+    Okulun listelerinde aynı sütun farklı adlarla gelebiliyor; ör. "1. KAT",
+    "1. Kat Nöbetçi Bay Öğretmen" veya "Nöbetçi\\nBayan Öğretmen". Tanınmayan
+    başlıklar için None döner.
+    """
+    b = " ".join(tr_buyuk(str(baslik)).split())
+    b = re.sub(r"(\d)\s*\.\s*", r"\1. ", b)
+
+    if "TARİH" in b:
+        return "tarih"
+    bayan = "BAYAN" in b
+    if "BELLETMEN" in b:
+        return "belletmen_bayan" if bayan else "belletmen"
+    if bayan:
+        return "nobetci_bayan"
+    if "1. KAT" in b:
+        return "kat1"
+    if "2. KAT" in b:
+        return "kat2"
+    return None
+
+
 def temizle_nobet(nobetler: dict, gun: str) -> str:
     for tarih, nobet in nobetler.items():
         if isinstance(tarih, pd.Timestamp):
@@ -251,7 +294,9 @@ def temizle_nobet(nobetler: dict, gun: str) -> str:
         if not isinstance(nobet, str):
             return ""
 
-        return " ".join([x.capitalize() for x in nobetler[gun].split(" ")])
+        return " ".join(
+            tr_buyuk(x[:1]) + tr_kucuk(x[1:]) for x in nobet.split()
+        )
     return ""
 
 
@@ -268,15 +313,34 @@ def nobetci(file_directory: str | None = None):
         file_directory = veri_yolu(file_directory)
         if os.path.isfile(file_directory):
             df = pd.read_excel(file_directory)  # , index_col=0)
-            df["Tarih"] = pd.to_datetime(df["Tarih"], dayfirst=True, errors="coerce").dt.strftime("%d.%m.%Y")
+
+            sutunlar: dict[str, str] = {}
+            for sutun in df.columns:
+                anahtar = nobet_sutunu(sutun)
+                if anahtar is not None and anahtar not in sutunlar:
+                    sutunlar[anahtar] = sutun
+
+            if "tarih" not in sutunlar:
+                return "Nöbetçi listesinde Tarih sütunu bulunamadı."
+
+            tarih_sutunu = sutunlar["tarih"]
+            df[tarih_sutunu] = pd.to_datetime(
+                df[tarih_sutunu], dayfirst=True, errors="coerce"
+            ).dt.strftime("%d.%m.%Y")
             gun = datetime.datetime.now(tz=timezone).strftime("%d.%m.%Y")
-            nobetler = df.set_index("Tarih").to_dict()
+            nobetler = df.set_index(tarih_sutunu).to_dict()
 
-            nobet1 = temizle_nobet(nobetler.get("1. KAT", {}), gun)
-            nobet2 = temizle_nobet(nobetler.get("2. KAT", {}), gun)
-            bellos = temizle_nobet(nobetler.get("BELLETMEN", {}), gun)
+            satirlar = []
+            for anahtar, etiket in NOBET_SATIRLARI:
+                if anahtar not in sutunlar:
+                    continue
+                isim = temizle_nobet(nobetler.get(sutunlar[anahtar], {}), gun)
+                if isim:
+                    satirlar.append(f"{etiket}: {isim}")
 
-            return f"Nöbetçi Öğretmen:\n\n{nobet1}\n{nobet2}\n{bellos}"
+            if not satirlar:
+                return "Nöbetçi Öğretmenler:\n\nBugün için kayıt yok."
+            return "Nöbetçi Öğretmenler:\n\n" + "\n".join(satirlar)
         else:
             secilen = file_open("Nöbetçi Dosyası Bulunamadı", nobetci_liste_var)
             if secilen:
@@ -317,9 +381,25 @@ def file_open(title: str = "Select a File", text_var: tk.StringVar | None = None
         title=title,
         filetypes=(("Excel File", "*.xlsx"), ("All Files", "*.*")),
     )
+    filePath = goreli_yol(filePath) if filePath else filePath
     if text_var is not None and filePath:
         text_var.set(filePath)
     return filePath
+
+
+def goreli_yol(yol: str) -> str:
+    # Proje klasörünün içindeki dosyalar göreli kaydedilir (ör. "veri/liste.xlsx");
+    # böylece settings.json Windows ve macOS arasında taşınabilir kalır.
+    # Klasör dışındaki dosyalar (ör. başka bir sürücü) mutlak yol olarak kalır.
+    if not yol or not os.path.isabs(yol):
+        return yol
+    try:
+        goreli = os.path.relpath(os.path.normpath(yol), current_dir)
+    except ValueError:  # Windows'ta farklı sürücü
+        return yol
+    if goreli == os.pardir or goreli.startswith(os.pardir + os.sep):
+        return yol
+    return goreli.replace(os.sep, "/")
 
 
 def get_weather(
@@ -516,6 +596,7 @@ def resize(e: tk.Event):
         nobetciliste["font"] = font.Font(
             size=max(min(e.width, e.height) // 30, 9), weight="bold"
         )
+        nobetciliste["wraplength"] = max(e.width // 4 - 10, 50)
 
         sozlabel["wraplength"] = max(e.width // 4 - 10, 50)
         idx = (
@@ -635,8 +716,8 @@ def get_time(list_of_zil):
 
 def save_settings():
     settings["okul_adi"] = okul_adi_var.get()
-    settings["files"]["nobetci_listesi"] = nobetci_liste_var.get()
-    settings["files"]["yemek_listesi"] = yemek_liste_var.get()
+    settings["files"]["nobetci_listesi"] = goreli_yol(nobetci_liste_var.get().strip())
+    settings["files"]["yemek_listesi"] = goreli_yol(yemek_liste_var.get().strip())
     settings["dates"]["okul_acilis"] = _dateentry_get(yks_ilk_de)
     settings["dates"]["yks"] = _dateentry_get(yks_son_de)
 
@@ -1066,6 +1147,7 @@ yemekliste.pack(fill=tk.BOTH, expand=True)
 nobetciliste = tk.Label(
     nobetci_alan,
     text=nobetci(settings["files"]["nobetci_listesi"]),
+    justify="left",
     background=BG,
     foreground=FG,
 )

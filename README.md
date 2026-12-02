@@ -76,9 +76,9 @@ Betikler PDF'leri `veri/` klasöründen okur ve Excel dosyasını yine oraya yaz
 Panonun beklediği sütunlar:
 
 - **Yemek listesi:** `TARİH`, `KAHVALTI`, `ÖĞLEN`, `AKŞAM`, `ARA ÖĞÜN`. Yemekler hücre içinde `/` ile ayrılır.
-- **Nöbetçi listesi:** `Tarih`, `1. KAT`, `2. KAT`, `BELLETMEN`
+- **Nöbetçi listesi:** `Tarih` ile 1. kat, 2. kat, belletmen, bayan nöbetçi ve bayan belletmen sütunları. Başlıklar farklı yazılabilir (`1. KAT` veya `1. Kat Nöbetçi Bay Öğretmen` gibi); pano bunları kendisi eşler. Boş olan satırlar kartta gösterilmez.
 
-Tarihler `GG.AA.YYYY` biçiminde olmalıdır. Not: PDF'ten üretilen nöbetçi dosyasında sütun adları farklıdır; ayrıntılar için [plan.md](plan.md) dosyasına bakın.
+Tarihler `GG.AA.YYYY` biçiminde olmalıdır.
 
 ## Dosya Yapısı
 

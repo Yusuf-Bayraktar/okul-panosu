@@ -4,10 +4,10 @@ Okul panosunun bundan sonraki adımları. Ana sürüm `okul_panosu_main.py`; hed
 
 ## Kısa vade
 
-- [ ] **Nöbetçi listesi sütunları:** Pano `1. KAT`, `2. KAT` ve `BELLETMEN` sütunlarını arıyor. `araclar/pdf_to_excel_nobetciler.py` ise `1. Kat Nöbetçi Bay Öğretmen` gibi uzun adlar üretiyor; bu yüzden 2026 listeleriyle nöbetçi kartı boş kalıyor. Sütun adları tek bir yerde eşlenmeli ve okulun PDF'lerindeki farklı başlıklara dayanıklı olmalı.
-- [ ] **Bayan öğretmen nöbetleri:** `Nöbetçi Bayan Öğretmen` ve `Belletmen Bayan Öğretmen` sütunları okunup karta eklenmeli.
-- [ ] **`Resimler/` görselleri:** Pano her açılışta duyuru görsellerini yeniden indirdiği için `Resimler/img_*.png` dosyaları sürekli değişmiş görünüyor. Depodan çıkarılıp `.gitignore`'a eklenmeli.
-- [ ] **Ayar ekranından seçilen dosyalar:** Dosya seçici mutlak yol kaydediyor. Seçilen dosya proje klasörü içindeyse göreli yol olarak kaydedilmeli; böylece ayarlar Windows ve macOS arasında taşınabilir kalır.
+- [x] **Nöbetçi listesi sütunları:** Pano `1. KAT`, `2. KAT` ve `BELLETMEN` sütunlarını arıyor. `araclar/pdf_to_excel_nobetciler.py` ise `1. Kat Nöbetçi Bay Öğretmen` gibi uzun adlar üretiyor; bu yüzden 2026 listeleriyle nöbetçi kartı boş kalıyor. Sütun adları tek bir yerde eşlenmeli ve okulun PDF'lerindeki farklı başlıklara dayanıklı olmalı.
+- [x] **Bayan öğretmen nöbetleri:** `Nöbetçi Bayan Öğretmen` ve `Belletmen Bayan Öğretmen` sütunları okunup karta eklenmeli.
+- [x] **`Resimler/` görselleri:** Pano her açılışta duyuru görsellerini yeniden indirdiği için `Resimler/img_*.png` dosyaları sürekli değişmiş görünüyor. Depodan çıkarılıp `.gitignore`'a eklenmeli.
+- [x] **Ayar ekranından seçilen dosyalar:** Dosya seçici mutlak yol kaydediyor. Seçilen dosya proje klasörü içindeyse göreli yol olarak kaydedilmeli; böylece ayarlar Windows ve macOS arasında taşınabilir kalır.
 
 ## Orta vade
 
