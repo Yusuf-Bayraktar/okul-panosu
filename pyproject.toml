@@ -36,5 +36,5 @@ testpaths = ["tests"]
 pythonpath = ["."]
 
 [tool.ruff]
-# Eski sürümler ve denemeler bakımı yapılmayan kod; lint dışında
-extend-exclude = ["eski_surum", "denemeler", "ui_denemesi", "archive"]
+# Arayüz denemesi bakımı yapılmayan eski kod; lint dışında
+extend-exclude = ["ui_denemesi"]

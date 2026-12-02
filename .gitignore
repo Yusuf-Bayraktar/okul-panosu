@@ -1,30 +1,7 @@
-# Test / deneme dosyaları
-deneme.py
-sprittte.py
-zaman.py
-zaman2.py
-selecting_file.py
-ScrollableFrame2.py
-new.py
-nobet_cekme.py
-yemek_cekme.py
-tabulaa.py
-
-ziller.json
-
-example.xlsx
-liste.xlsx
+# veri/ içindeki ham PDF'ler ve eski örnek listeler
 yemekler.xlsx
-nobetciler.xlsx
-test.csv
-
 martnobetlistesi.pdf
 martyemeklistesi.pdf
-
-qwerty.bat
-otgactivate.txt
-
-Spire.Pdf-10.2.0-py3-none-win_amd64.whl
 
 # Pano her açılışta duyuru görsellerini yeniden indirir
 Resimler/

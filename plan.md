@@ -29,6 +29,6 @@ Okul panosunun bundan sonraki adımları. Kod `src/pano/` paketinde, `okul_panos
 
 ## Temizlik
 
-- [ ] `eski_surum/okulPanosu.py`, gerekli `ScrollableFrame2.py` depoda olmadığı için yeni bir klondan çalışmıyor. Arşivlenmeli veya silinmeli.
-- [ ] `denemeler/` içindeki betikler (`tabulaa.py`, `sprittte.py`, `zaman.py` vb.) artık kullanılmıyorsa kaldırılmalı.
+- [x] `eski_surum/` (önceki sürüm ve çalışması için gereken dosyalar) ve `archive/` (Pano 1, Pano2023, Pano2) repo dışındaki `../pano-archive/` klasörüne taşındı.
+- [x] `denemeler/` olduğu gibi `../pano-archive/denemeler/` klasörüne taşındı.
 - [x] `pyproject.toml` içine `pillow` doğrudan bağımlılık olarak eklenmeli ve proje açıklaması doldurulmalı.

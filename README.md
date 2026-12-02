@@ -119,8 +119,6 @@ veri/                 Yemek ve nöbetçi listeleri (PDF ve Excel)
 araclar/              PDF listelerini Excel'e çeviren betikler
 belgeler/             Tasarım görselleri, sunum ve duyuru belgeleri
 ui_denemesi/          Kart tabanlı koyu arayüz denemesi (kendi settings.json'u ile)
-eski_surum/           Önceki sürüm (okulPanosu.py)
-denemeler/            Deneme betikleri ve geçici dosyalar
 plan.md               Yol haritası
 ```
 
