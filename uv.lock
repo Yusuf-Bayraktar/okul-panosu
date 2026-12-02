@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -382,7 +382,7 @@ wheels = [
 ]
 
 [[package]]
-name = "pano2024"
+name = "pano"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
@@ -390,6 +390,7 @@ dependencies = [
     { name = "openpyxl" },
     { name = "pandas" },
     { name = "pdfplumber" },
+    { name = "pillow" },
     { name = "requests" },
     { name = "ttkbootstrap" },
     { name = "tzlocal" },
@@ -407,6 +408,7 @@ requires-dist = [
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pdfplumber", specifier = ">=0.11.10" },
+    { name = "pillow", specifier = ">=12.0.0" },
     { name = "requests", specifier = ">=2.34.2" },
     { name = "ttkbootstrap", specifier = ">=2.2.0" },
     { name = "tzlocal", specifier = ">=5.4.4" },

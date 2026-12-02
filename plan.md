@@ -1,6 +1,6 @@
 # Yol Haritası
 
-Okul panosunun bundan sonraki adımları. Ana sürüm `okul_panosu_main.py`; hedef platform Windows, ancak kod macOS'ta da çalışmalı.
+Okul panosunun bundan sonraki adımları. Kod `src/pano/` paketinde, `okul_panosu_main.py` onu başlatır; hedef platform Windows, ancak kod macOS'ta da çalışmalı.
 
 ## Kısa vade
 
@@ -17,18 +17,18 @@ Okul panosunun bundan sonraki adımları. Ana sürüm `okul_panosu_main.py`; hed
 
 ## Uzun vade
 
-- [ ] **Paket yapısına geçiş:** Kod `src/pano2024/` paketine taşınmalı ve `pano2024` komutu panoyu başlatmalı. Önerilen bölünme:
+- [x] **Paket yapısına geçiş:** Kod `src/pano/` paketine taşındı, `uv run pano` komutu panoyu başlatıyor:
   - `ayarlar.py`: `settings.json` okuma, yazma ve varsayılanlar
   - `veri.py`: yemek ve nöbetçi Excel okuma
   - `zil.py`: zil programı ve kalan süre hesabı
   - `kaynaklar.py`: hava durumu ve duyuru çekme
   - `arayuz.py`: Tkinter/ttkbootstrap ekranları
-- [ ] **Global değişkenlerin azaltılması:** Arayüz bileşenleri ve durum bir sınıfta toplanmalı; böylece mantık arayüzden ayrı test edilebilir.
-- [ ] **Testler:** Zil hesabı, tarih eşleştirme ve PDF'ten Excel'e dönüşüm için `pytest` testleri yazılmalı (`pytest` geliştirme bağımlılıklarında zaten var).
+- [x] **Global değişkenlerin azaltılması:** Arayüz bileşenleri ve durum `Pano` sınıfında; mantık arayüzden ayrı test edilebiliyor.
+- [x] **Testler:** Zil hesabı, tarih eşleştirme, ayarlar, duyurular, hava durumu ve PDF'ten Excel'e dönüşüm için `tests/` altında `pytest` testleri var.
 - [ ] **UI denemesi:** `ui_denemesi/` altındaki kart tabanlı koyu arayüz beğenilirse ana sürüme taşınmalı; aksi halde arşivlenmeli. `okul_panosu_yeni.py` ve `okul_panosu_yeni_ui.py` birebir aynı, biri silinebilir.
 
 ## Temizlik
 
 - [ ] `eski_surum/okulPanosu.py`, gerekli `ScrollableFrame2.py` depoda olmadığı için yeni bir klondan çalışmıyor. Arşivlenmeli veya silinmeli.
 - [ ] `denemeler/` içindeki betikler (`tabulaa.py`, `sprittte.py`, `zaman.py` vb.) artık kullanılmıyorsa kaldırılmalı.
-- [ ] `pyproject.toml` içine `pillow` doğrudan bağımlılık olarak eklenmeli (şu an `ttkbootstrap` üzerinden dolaylı geliyor) ve proje açıklaması doldurulmalı.
+- [x] `pyproject.toml` içine `pillow` doğrudan bağımlılık olarak eklenmeli ve proje açıklaması doldurulmalı.

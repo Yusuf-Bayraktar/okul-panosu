@@ -35,7 +35,7 @@ pip install pandas openpyxl ttkbootstrap pillow tzlocal requests beautifulsoup4 
 uv run python okul_panosu_main.py
 ```
 
-Pano tam ekran açılır.
+Pano tam ekran açılır. Ayarlar ve veriler (`settings.json`, `veri/`, `duyurular/`) bu dosyanın bulunduğu klasörden okunur. Proje klasöründeyken `uv run pano` komutu da aynı işi yapar; bu komut ayarları içinde bulunulan klasörden okur.
 
 | Kısayol | İşlev |
 |---|---|
@@ -58,7 +58,7 @@ Tüm ayarlar `settings.json` dosyasında tutulur. Bu ayarlar programdaki ayarlar
 | `days`, `ziller` | Günler ve her günün zil programı (`"1.Ders": "09:00"` biçiminde) |
 | `sozler` | Özlü sözler listesi |
 
-Dosya yolları göreli verilebilir (ör. `veri/martyemeklistesi2.xlsx`). Göreli yollar `okul_panosu_main.py` dosyasının bulunduğu klasöre göre çözülür; böylece aynı ayarlar Windows'ta ve macOS'ta çalışır. Yol bulunamazsa program açılışta dosya seçmenizi ister.
+Dosya yolları göreli verilebilir (ör. `veri/martyemeklistesi2.xlsx`). Göreli yollar proje klasörüne göre çözülür; böylece aynı ayarlar Windows'ta ve macOS'ta çalışır. Yol bulunamazsa program açılışta dosya seçmenizi ister.
 
 ## Duyurular
 
@@ -89,10 +89,29 @@ Panonun beklediği sütunlar:
 
 Tarihler `GG.AA.YYYY` biçiminde olmalıdır.
 
+## Geliştirme
+
+```bash
+uv run pytest
+```
+
+```bash
+uv run ruff check .
+```
+
+Testler arayüzü açmaz; zil, yemek ve nöbet, ayarlar, duyurular ve PDF dönüşümünü dener. Arayüz dışındaki modüller tkinter'a bağlı değildir.
+
 ## Dosya Yapısı
 
 ```
-okul_panosu_main.py   Panonun ana dosyası
+okul_panosu_main.py   Panoyu başlatan dosya
+src/pano/             Kod
+  ayarlar.py          settings.json okuma/yazma, dosya yolları
+  veri.py             Yemek ve nöbetçi listelerini okuma
+  zil.py              Zil programı ve kalan süre
+  kaynaklar.py        Hava durumu ve duyurular (klasör ve okul sitesi)
+  arayuz.py           Pano ve ayarlar ekranı
+tests/                pytest testleri
 settings.json         Ayarlar
 duyurular/            Elle eklenen duyuru görselleri
 Resimler/             Siteden indirilen duyuru görselleri
@@ -102,13 +121,12 @@ belgeler/             Tasarım görselleri, sunum ve duyuru belgeleri
 ui_denemesi/          Kart tabanlı koyu arayüz denemesi (kendi settings.json'u ile)
 eski_surum/           Önceki sürüm (okulPanosu.py)
 denemeler/            Deneme betikleri ve geçici dosyalar
-src/pano2024/         İleride kodun taşınacağı paket yapısı
 plan.md               Yol haritası
 ```
 
 ## Yol Haritası
 
-Planlanan geliştirmeler (tüm öğünlerin gösterilmesi, duyurular için daha sağlam bir kaynak, paket yapısına geçiş vb.) [plan.md](plan.md) dosyasındadır.
+Planlanan geliştirmeler ve yapılanlar [plan.md](plan.md) dosyasındadır.
 
 ## Geliştirenler
 

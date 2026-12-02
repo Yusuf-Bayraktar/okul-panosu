@@ -1,7 +1,7 @@
 [project]
-name = "pano2024"
+name = "pano"
 version = "0.1.0"
-description = "Add your description here"
+description = "Okullar için tam ekran dijital pano: zil, YKS sayacı, hava durumu, duyurular, yemek ve nöbetçi listesi"
 readme = "README.md"
 authors = [
     { name = "Yusuf Bayraktar", email = "yusufbayraktar2006@outlook.com" }
@@ -12,16 +12,17 @@ dependencies = [
     "openpyxl>=3.1.5",
     "pandas>=3.0.5",
     "pdfplumber>=0.11.10",
+    "pillow>=12.0.0",
     "requests>=2.34.2",
     "ttkbootstrap>=2.2.0",
     "tzlocal>=5.4.4",
 ]
 
 [project.scripts]
-pano2024 = "pano2024:main"
+pano = "pano:main"
 
 [build-system]
-requires = ["uv_build>=0.12.2,<0.13.0"]
+requires = ["uv_build>=0.13.1,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
@@ -29,3 +30,11 @@ dev = [
     "pytest>=9.1.1",
     "ruff>=0.16.2",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+# Eski sürümler ve denemeler bakımı yapılmayan kod; lint dışında
+extend-exclude = ["eski_surum", "denemeler", "ui_denemesi", "archive"]
